@@ -114,12 +114,26 @@ $1    tanks: tanksArr,
     'observe obs.self/enemies'
   );
 
-  // 4) Reserve fixed topbar height in canvas fit()
+  // 4) Fit the canvas and setup overlay below the topbar.
   src = mustReplace(
     src,
     /const s = Math\.min\(window\.innerWidth \/ CANVAS_W, window\.innerHeight \/ VH\);/,
-    'const s = Math.min(Math.max(320, window.innerWidth - 16) / CANVAS_W, Math.max(240, window.innerHeight - 62) / VH);',
+    `const topbar = document.getElementById('practiceTopbar');
+    const topbarHeight = topbar?.offsetHeight || 48;
+    document.documentElement?.style.setProperty('--topbar-height', topbarHeight + 'px');
+    const s = Math.min(Math.max(1, window.innerWidth - 16) / CANVAS_W, Math.max(1, window.innerHeight - topbarHeight - 14) / VH);`,
     'fit() topbar clearance'
+  );
+  src = mustReplace(
+    src,
+    /window\.addEventListener\('resize', fit\); onLayout = fit; fit\(\);/,
+    `window.addEventListener('resize', fit);
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(fit).observe(document.getElementById('practiceTopbar'));
+  }
+  onLayout = fit;
+  fit();`,
+    'fit() when topbar wraps'
   );
 
   // 5) Guard mouse & keyboard events when offline modal is open
@@ -1098,13 +1112,13 @@ function buildHtml() {
     .btn-xs.danger { border-color: rgba(244, 63, 94, 0.5); color: #fda4af; }
 
     canvas#game {
-      display: block; position: absolute; left: 50%; top: calc(50% + 24px);
+      display: block; position: absolute; left: 50%; top: calc((100% + var(--topbar-height, 48px)) / 2);
       transform: translate(-50%, -50%); background: #fff;
       box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
     }
 
     #setupOverlay {
-      position: fixed; inset: 48px 0 0 0; z-index: 30;
+      position: fixed; inset: var(--topbar-height, 48px) 0 0 0; z-index: 30;
       background: rgba(5, 8, 17, 0.86); backdrop-filter: blur(4px);
       overflow-y: auto; padding: 18px 20px 36px;
       display: flex; align-items: flex-start; justify-content: center;
@@ -1119,11 +1133,19 @@ function buildHtml() {
       border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px;
     }
     .setup-head h1 { margin: 0 0 4px; font-size: 20px; color: #f8fafc; }
-    .setup-grid { display: grid; grid-template-columns: 1fr 1.2fr; gap: 18px; align-items: start; }
-    @media (max-width: 960px) { .setup-grid { grid-template-columns: 1fr; } }
+    .setup-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 18px; align-items: start; }
+    @media (max-width: 960px) { .setup-grid { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 640px) {
+      .topbar { height: auto; min-height: 48px; max-height: 45vh; overflow-y: auto; flex-wrap: wrap; padding: 8px 10px; }
+      .brand, .nav-group { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+      .brand { white-space: normal; }
+      #setupOverlay { padding: 10px 8px 24px; }
+      .setup-shell { padding: 12px; }
+    }
 
     .subcard {
       background: #060a14; border: 1px solid var(--border); border-radius: 11px; padding: 15px;
+      min-width: 0; max-width: 100%; overflow-wrap: anywhere;
     }
     .subcard h2 { margin: 0 0 8px; font-size: 16px; color: #f8fafc; }
 
@@ -1165,7 +1187,7 @@ function buildHtml() {
       border: 1px solid #1e293b; border-radius: 9px; padding: 10px 12px; margin: 10px 0; background: #0b111e;
     }
     .side-box h3 { margin: 0 0 8px; font-size: 13px; color: var(--gold); }
-    .seats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 8px; }
+    .seats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr)); gap: 8px; }
     .seat-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
     .seat-item select { flex: 1; min-width: 0; }
     .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; border: 1px solid rgba(255, 255, 255, 0.35); }
@@ -1210,7 +1232,7 @@ function buildHtml() {
   </style>
 </head>
 <body>
-  <header class="topbar">
+  <header id="practiceTopbar" class="topbar">
     <div class="brand">
       <span class="brand-dot"></span>
       <span class="brand-title">AI 对抗竞技场 · 离线练习与自检器</span>

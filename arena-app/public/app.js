@@ -75,10 +75,11 @@
   function toast(msg, isErr = false) {
     const el = $('toast');
     el.textContent = msg;
-    el.style.borderColor = isErr ? '#f43f5e' : '#38bdf8';
+    el.classList.toggle('is-err', Boolean(isErr));
     el.classList.remove('hidden');
+    el.onclick = () => el.classList.add('hidden');
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => el.classList.add('hidden'), 3600);
+    toast._t = setTimeout(() => el.classList.add('hidden'), 2800);
   }
 
   async function copyText(text) {
@@ -135,6 +136,7 @@
   function showView(name) {
     ['viewPortal', 'viewEntry', 'viewLadder', 'viewLobby', 'viewMatch', 'viewResults'].forEach(v => $(v)?.classList.add('hidden'));
     $(name).classList.remove('hidden');
+    $('portalAttributionFooter')?.classList.toggle('hidden', name !== 'viewPortal');
   }
 
   function clearSavedSession(code) {
@@ -2508,18 +2510,87 @@
     };
   }
 
-  $('selBaseModel').onchange = () => {
-    $('customModelWrap').classList.toggle('hidden', $('selBaseModel').value !== 'Custom');
+  const MODEL_VERSION_HINTS = {
+    Claude: '例如：Opus 4.5 / Sonnet 4',
+    GPT: '例如：6.2sol / o3-pro',
+    Gemini: '例如：2.5 Pro / 3.0 Flash',
+    DeepSeek: '例如：R1 / V3.1',
+    '豆包 Doubao': '例如：1.6-pro / Seed-Thinking',
+    Qwen: '例如：Qwen3-235B / Max',
+    Grok: '例如：Grok 4',
   };
+
+  function syncModelInputs(selEl, verEl, verWrapEl, customWrapEl) {
+    if (!selEl) return;
+    const isCustom = selEl.value === 'Custom';
+    verWrapEl?.classList.toggle('hidden', isCustom);
+    customWrapEl?.classList.toggle('hidden', !isCustom);
+    if (!isCustom && verEl) {
+      verEl.placeholder = MODEL_VERSION_HINTS[selEl.value] || '例如：6.2sol';
+    }
+  }
+
+  function readFullBaseModel(selEl, verEl, customEl, required = true) {
+    const brand = selEl ? selEl.value : 'Custom';
+    if (brand === 'Custom') {
+      const val = (customEl?.value || '').trim();
+      if (required && !val) {
+        throw new Error('请填写自定义模型名称及具体版本（例如：Kimi k2）');
+      }
+      return val;
+    }
+    const ver = (verEl?.value || '').trim();
+    if (required && !ver) {
+      throw new Error(`请填写 ${brand} 的具体版本（${MODEL_VERSION_HINTS[brand] || '例如：6.2sol'}）`);
+    }
+    if (!ver) return '';
+    if (ver.toLowerCase().startsWith(brand.toLowerCase())) {
+      return ver;
+    }
+    return `${brand} ${ver}`;
+  }
+
+  function fillModelInputs(selEl, verEl, verWrapEl, customEl, customWrapEl, fullStr) {
+    if (!selEl) return;
+    const raw = String(fullStr || '').trim();
+    const presets = [...selEl.options].map(o => o.value).filter(v => v !== 'Custom');
+    let matchedBrand = null;
+    let matchedVer = '';
+    for (const brand of presets) {
+      if (raw.toLowerCase() === brand.toLowerCase()) {
+        matchedBrand = brand;
+        matchedVer = '';
+        break;
+      }
+      if (raw.toLowerCase().startsWith(`${brand.toLowerCase()} `) || raw.toLowerCase().startsWith(`${brand.toLowerCase()}-`)) {
+        matchedBrand = brand;
+        matchedVer = raw.slice(brand.length).replace(/^[\s-]+/, '').trim();
+        break;
+      }
+    }
+    if (matchedBrand) {
+      selEl.value = matchedBrand;
+      if (verEl) verEl.value = matchedVer;
+      if (customEl) customEl.value = '';
+    } else if (raw) {
+      selEl.value = 'Custom';
+      if (verEl) verEl.value = '';
+      if (customEl) customEl.value = raw;
+    }
+    syncModelInputs(selEl, verEl, verWrapEl, customWrapEl);
+  }
+
+  $('selBaseModel').onchange = () => {
+    syncModelInputs($('selBaseModel'), $('inpModelVersion'), $('modelVersionWrap'), $('customModelWrap'));
+  };
+  syncModelInputs($('selBaseModel'), $('inpModelVersion'), $('modelVersionWrap'), $('customModelWrap'));
   $('inpTankName').oninput = () => { $('inpTankName').dataset.dirty = '1'; };
 
-  function currentMeta() {
-    const bm = $('selBaseModel').value === 'Custom'
-      ? ($('inpCustomModel').value.trim() || 'Custom')
-      : $('selBaseModel').value;
+  function currentMeta(requireVersion = false) {
+    const bm = readFullBaseModel($('selBaseModel'), $('inpModelVersion'), $('inpCustomModel'), requireVersion);
     return {
       tankName: $('inpTankName').value.trim(),
-      baseModel: bm,
+      ...(bm ? { baseModel: bm } : {}),
       iterationNote: $('inpIterNote').value.trim(),
     };
   }
@@ -2527,6 +2598,7 @@
   async function handleCodeUpload(file) {
     if (!file) return;
     try {
+      const meta = currentMeta(true);
       const code = await file.text();
       const box = $('preflightResult');
       box.className = 'preflight-box';
@@ -2535,7 +2607,7 @@
 
       const report = await api(`/api/rooms/${state.code}/preflight`, {
         method: 'POST',
-        body: JSON.stringify({ token: state.token, code, ...currentMeta() }),
+        body: JSON.stringify({ token: state.token, code, ...meta }),
       });
 
       if (report.ok) {
@@ -2556,6 +2628,8 @@
       }
     } catch (err) {
       toast(err.message, true);
+    } finally {
+      if ($('fileCodeInput')) $('fileCodeInput').value = '';
     }
   }
 
@@ -2689,6 +2763,21 @@
     window.ArenaAudio?.setMuted(nextMuted);
     syncSoundButton();
   };
+
+  let arenaResizeRaf = null;
+  function scheduleArenaResize() {
+    if (arenaResizeRaf != null) return;
+    arenaResizeRaf = requestAnimationFrame(() => {
+      arenaResizeRaf = null;
+      if ($('viewMatch').classList.contains('hidden') || !state.liveHeader || !state.liveFrame) return;
+      window.renderArenaCanvas($('arenaCanvas'), state.liveHeader, state.liveFrame, 0);
+      renderXRayHudBar();
+    });
+  }
+  window.addEventListener('resize', scheduleArenaResize);
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(scheduleArenaResize).observe(document.querySelector('.canvas-wrap'));
+  }
 
   $('arenaCanvas').onclick = e => {
     if (!state.liveHeader || !state.liveFrame || !window.ArenaRenderer?.getXRay()) return;
@@ -2936,6 +3025,7 @@
     authToken: (() => { try { return localStorage.getItem('ladder_auth') || ''; } catch (_) { return ''; } })(),
     requirePasscode: true,
     data: null,
+    expandedDefIds: new Set(),
     record: null,
     recordLoading: false,
     pollTimer: null,
@@ -3032,10 +3122,10 @@
     if (me) {
       idBox.innerHTML = `
         <span class="id-name">${escapeHtml(me.nickname)}</span>
-        <span class="badge model">${escapeHtml(me.baseModel)}</span>
+        ${me.ranked ? `<span class="badge model">${escapeHtml(me.baseModel)}</span>` : ''}
         <span class="badge">${me.ranked ? `第 ${me.rank} 名` : '未入榜'}</span>
         <span class="muted small">胜 ${me.wins} / ${me.totalMatches}</span>
-        <button type="button" id="btnLadderLogout" class="btn-xs">退出身份</button>`;
+        <button type="button" id="btnLadderLogout" class="btn-xs">退出登录</button>`;
       $('btnLadderLogout').onclick = () => {
         ladderSaveToken('');
         ladder.record = null;
@@ -3044,12 +3134,74 @@
         loadLadder();
       };
     } else {
-      idBox.innerHTML = `
-        <span class="muted small">未验证身份 · 首次挑战时用口令注册专属昵称</span>
-        <button type="button" id="btnLadderLogin" class="btn-xs">口令找回身份</button>`;
+      idBox.innerHTML = `<button type="button" id="btnLadderLogin" class="btn-primary btn-xs">登录 / 注册</button>`;
       $('btnLadderLogin').onclick = () => openLadderModal(null, 'recover');
     }
 
+    renderLadderStandings();
+    const myHistory = me?.defenseHistory || [];
+    $('ladderMyDefenseCard').classList.toggle('hidden', !myHistory.length);
+    $('ladderMyDefenseBody').innerHTML = myHistory.length ? renderDefenseHistory(myHistory) : '';
+  }
+
+  const defenseTimeFormat = new Intl.DateTimeFormat('zh-CN', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
+
+  function renderDefenseHistory(history) {
+    if (!history.length) return '<p class="muted small">暂无可查看的明细</p>';
+    const sorted = history.slice().sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+    return `<ul class="ladder-def-list">${sorted.map(item => {
+      const date = item.at ? new Date(item.at) : null;
+      const when = date && Number.isFinite(date.getTime()) ? defenseTimeFormat.format(date).replace('/', '-') : '';
+      const rank = item.rankBefore != null && item.rankAfter != null && item.rankBefore !== item.rankAfter
+        ? `<span>名次 #${item.rankBefore} → #${item.rankAfter}</span>` : '';
+      return `<li>
+        <div class="ladder-def-opponent">
+          ${item.defended ? '<span class="def-badge win">守擂胜</span>' : '<span class="def-badge lose">守擂败</span>'}
+          <span>被 <strong>${escapeHtml(item.challengerNickname)}</strong> <span class="badge model">${escapeHtml(item.challengerBaseModel || '-')}</span> 挑战</span>
+        </div>
+        <div class="ladder-def-meta">
+          <span>比分 <strong>${item.defenderWins} : ${item.challengerWins}</strong>${item.draws ? `（平 ${item.draws}）` : ''}</span>
+          ${rank}${when ? `<time datetime="${date.toISOString()}">${when}</time>` : ''}
+        </div>
+      </li>`;
+    }).join('')}</ul>`;
+  }
+
+  function renderLadderRow(entry, id, rowClass, rank, action) {
+    const nickname = escapeHtml(entry.nickname);
+    const model = escapeHtml(entry.baseModel);
+    const history = entry.defenseHistory || [];
+    const latest = history[0];
+    const count = entry.defenseCount || history.length;
+    const expanded = Boolean(count && ladder.expandedDefIds.has(id));
+    const wins = entry.defenseWins || 0;
+    const losses = entry.defenseLosses || 0;
+    const toggle = count ? `<button type="button" class="btn-def-toggle" data-def-toggle="${id}" aria-expanded="${expanded}">
+      <span>🛡 ${wins}胜 ${losses}败 <span aria-hidden="true">${expanded ? '▴' : '▾'}</span></span>
+      ${latest ? `<span class="def-latest">最近 vs ${escapeHtml(latest.challengerNickname)} · ${latest.defended ? '胜' : '败'}</span>` : ''}
+    </button>` : '<span class="muted small">暂无被挑战</span>';
+    return `<tr class="${rowClass}">
+      <td>${rank}</td>
+      <td>
+        <span class="ladder-nick">${nickname}</span>
+        <div class="ladder-mobile-sub"><span class="badge model">${model}</span>${toggle}</div>
+      </td>
+      <td class="col-model">${model}</td>
+      <td><span class="ladder-wl">${entry.wins || 0}/${entry.totalMatches || 0}</span></td>
+      <td class="col-def col-def-desktop">${toggle}</td>
+      <td class="ladder-action">${action}</td>
+    </tr>${expanded ? `
+      <tr class="ladder-def-detail-row"><td colspan="6">
+        <div class="ladder-def-title">🛡 ${nickname} 的被挑战记录（共 ${count} 场，守擂 ${wins} 胜 ${losses} 败）</div>
+        ${renderDefenseHistory(history)}
+      </td></tr>` : ''}`;
+  }
+
+  function renderLadderStandings() {
+    const d = ladder.data;
+    const me = d.me;
     const rows = [];
     const myRank = me?.ranked ? me.rank : null;
     for (const s of d.standings || []) {
@@ -3065,39 +3217,43 @@
         btn = `<button type="button" class="btn-xs btn-challenge" data-target="${s.playerId}">挑战他</button>`;
       }
       const medal = s.rank <= 3 ? ` r${s.rank}` : '';
-      rows.push(`
-        <tr class="${isMe ? 'me-row' : ''}">
-          <td><span class="rank-medal${medal}">#${s.rank}</span></td>
-          <td><span class="ladder-nick">${escapeHtml(s.nickname)}</span></td>
-          <td>${escapeHtml(s.baseModel)}</td>
-          <td><span class="ladder-wl">${s.wins}/${s.totalMatches}</span></td>
-          <td style="text-align:right">${btn}</td>
-        </tr>`);
-    }
-    if (!rows.length) {
-      rows.push(`<tr><td colspan="5" class="ladder-empty">榜单虚位以待 · 第一个击败守门员 Fable v2 的人将登顶第 1 名</td></tr>`);
+      rows.push(renderLadderRow(s, s.playerId, isMe ? 'me-row' : '', `<span class="rank-medal${medal}">#${s.rank}</span>`, btn));
     }
     const gk = d.gatekeeper || {};
     const gkBtn = myRank
       ? `<span class="muted small">已通过</span>`
       : `<button type="button" class="btn-xs btn-challenge" data-target="${GATEKEEPER_ID}">挑战他</button>`;
-    rows.push(`
-      <tr class="gk-row">
-        <td><span class="rank-medal gk">守门员</span></td>
-        <td><span class="ladder-nick">${escapeHtml(gk.nickname || 'Fable v2')}</span></td>
-        <td>${escapeHtml(gk.baseModel || '官方基准')}</td>
-        <td><span class="ladder-wl">${gk.wins || 0}/${gk.totalMatches || 0}</span></td>
-        <td style="text-align:right">${gkBtn}</td>
-      </tr>`);
+    rows.push(renderLadderRow(
+      { ...gk, nickname: gk.nickname || 'Fable v2', baseModel: gk.baseModel || '官方基准' },
+      GATEKEEPER_ID, 'gk-row', '<span class="rank-medal gk">守门员</span>', gkBtn,
+    ));
     $('ladderTbody').innerHTML = rows.join('');
-    $('ladderTbody').querySelectorAll('.btn-challenge').forEach(b => {
-      b.onclick = () => onLadderChallengeClick(b.dataset.target);
-    });
   }
+
+  $('ladderTbody').onclick = event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.target) {
+      onLadderChallengeClick(button.dataset.target);
+      return;
+    }
+    const id = button.dataset.defToggle;
+    if (!id) return;
+    if (!ladder.expandedDefIds.delete(id)) ladder.expandedDefIds.add(id);
+    const mobile = Boolean(button.closest('.ladder-mobile-sub'));
+    renderLadderStandings();
+    const toggles = $('ladderTbody').querySelectorAll(mobile ? '.ladder-mobile-sub .btn-def-toggle' : '.col-def .btn-def-toggle');
+    Array.from(toggles).find(toggle => toggle.dataset.defToggle === id)?.focus({ preventScroll: true });
+  };
 
   function onLadderChallengeClick(targetId) {
     const d = ladder.data || {};
     const me = d.me;
+    if (!me) {
+      toast('请先登录或注册后再发起挑战', true);
+      openLadderModal(null, 'recover');
+      return;
+    }
     if (ladder.pollingJobId) {
       toast('你有一场挑战正在进行中，请等待结算', true);
       return;
@@ -3108,10 +3264,6 @@
     }
     const t = (d.standings || []).find(s => s.playerId === targetId);
     if (!t) return;
-    if (!me) {
-      toast('若你已在榜请先点右上角「口令找回身份」，新玩家请先挑战守门员 Fable v2', true);
-      return;
-    }
     if (!me.ranked) {
       toast('你尚未入榜，请先挑战守门员 Fable v2，胜场多于对方即可入榜', true);
       return;
@@ -3132,25 +3284,29 @@
     ladder.authMode = mode;
     document.querySelectorAll('[data-auth-mode]').forEach(b => b.classList.toggle('active', b.dataset.authMode === mode));
     $('ladderNickWrap').classList.toggle('hidden', mode === 'recover');
+    if (!ladder.target) {
+      if (mode === 'recover') {
+        $('ladderModalTitle').textContent = '登录天梯赛';
+        $('ladderModalTarget').textContent = '输入你当初注册专属昵称时使用的天梯口令即可登录。';
+        $('btnLadderSubmit').textContent = '登录';
+      } else {
+        $('ladderModalTitle').textContent = '注册天梯赛';
+        $('ladderModalTarget').textContent = '输入天梯专用口令并设置唯一专属昵称（兼坦克名），注册后口令与昵称永久绑定。';
+        $('btnLadderSubmit').textContent = '注册并登录';
+      }
+    }
   }
 
-  function openLadderModal(target, authMode = 'register') {
+  function openLadderModal(target, authMode = 'recover') {
     ladder.target = target;
-    const loggedIn = Boolean(ladder.data?.me);
+    const isAuthOnly = !target;
     $('ladderModalError').classList.add('hidden');
-    $('ladderAuthFields').classList.toggle('hidden', loggedIn);
-    setLadderAuthMode(loggedIn ? 'register' : authMode);
+    $('ladderAuthFields').classList.toggle('hidden', !isAuthOnly);
+    $('ladderDropZone').classList.toggle('hidden', isAuthOnly);
+    $('ladderModelBlock').classList.toggle('hidden', isAuthOnly);
 
-    const loginOnly = !target;
-    $('ladderDropZone').classList.toggle('hidden', loginOnly);
-    $('ladderBaseModel').closest('label').classList.toggle('hidden', loginOnly);
-    $('ladderCustomModelWrap').classList.toggle('hidden', loginOnly || $('ladderBaseModel').value !== 'Custom');
-    document.querySelector('.ladder-auth-tabs').classList.toggle('hidden', loginOnly);
-
-    if (loginOnly) {
-      $('ladderModalTitle').textContent = '口令找回天梯身份';
-      $('ladderModalTarget').textContent = '输入当初注册专属昵称时使用的口令，即可在本设备恢复身份。';
-      $('btnLadderSubmit').textContent = '验证身份';
+    if (isAuthOnly) {
+      setLadderAuthMode(authMode === 'register' ? 'register' : 'recover');
     } else {
       const rules = ladder.data?.rules || {};
       const games = `${rules.maxGames || 10} 局（先胜 ${rules.earlyStopWins || 6} 局即结束）`;
@@ -3165,16 +3321,17 @@
         $('ladderModalTarget').textContent = `对手：${target.nickname} · ${games}，获胜即顶替其名次并更新你的守擂代码。`;
       }
       $('btnLadderSubmit').textContent = '提交代码并开始挑战';
-      if (ladder.data?.me?.baseModel) {
-        const sel = $('ladderBaseModel');
-        const bm = ladder.data.me.baseModel;
-        if ([...sel.options].some(o => o.value === bm)) {
-          sel.value = bm;
-        } else {
-          sel.value = 'Custom';
-          $('ladderCustomModel').value = bm;
-          $('ladderCustomModelWrap').classList.remove('hidden');
-        }
+      if (ladder.data?.me?.ranked && ladder.data?.me?.baseModel) {
+        fillModelInputs(
+          $('ladderBaseModel'),
+          $('ladderModelVersion'),
+          $('ladderModelVersionWrap'),
+          $('ladderCustomModel'),
+          $('ladderCustomModelWrap'),
+          ladder.data.me.baseModel
+        );
+      } else {
+        syncModelInputs($('ladderBaseModel'), $('ladderModelVersion'), $('ladderModelVersionWrap'), $('ladderCustomModelWrap'));
       }
     }
     ladder.fileCode = '';
@@ -3204,59 +3361,61 @@
     const errEl = $('ladderModalError');
     errEl.classList.add('hidden');
     const showErr = msg => { errEl.textContent = msg; errEl.classList.remove('hidden'); };
-    const loggedIn = Boolean(ladder.data?.me);
     const passcode = $('ladderPasscode').value.trim();
     const nickname = $('ladderNickname').value.trim();
-    const baseModel = $('ladderBaseModel').value === 'Custom'
-      ? ($('ladderCustomModel').value.trim() || 'Custom')
-      : $('ladderBaseModel').value;
     const btn = $('btnLadderSubmit');
 
     ladder.submitting = true;
     btn.disabled = true;
     try {
-      if (ladder.target && !ladder.fileCode) throw new Error('请先选择 .js 坦克代码文件');
-      // Recover identity first (login-only, or recover tab before challenging)
-      if (!loggedIn && ladder.authMode === 'recover') {
-        if (!passcode) throw new Error('请输入口令');
-        const res = await api('/api/ladder/auth', {
-          method: 'POST',
-          body: JSON.stringify({ passcode, mode: 'recover' }),
-        });
-        ladderSaveToken(res.authToken);
-        ladder.data = res.ladder;
-        $('ladderPasscode').value = '';
-        toast(`欢迎回来，${res.me.nickname}`);
-        if (!ladder.target) {
-          closeLadderModal();
-          loadLadder();
-          return;
+      if (!ladder.target) {
+        if (ladder.authMode === 'recover') {
+          if (!passcode) throw new Error('请输入天梯口令');
+          const res = await api('/api/ladder/auth', {
+            method: 'POST',
+            body: JSON.stringify({ passcode, mode: 'recover' }),
+          });
+          ladderSaveToken(res.authToken);
+          ladder.data = res.ladder;
+          $('ladderPasscode').value = '';
+          toast(`欢迎回来，${res.me.nickname}`);
+        } else {
+          if (ladder.requirePasscode && !passcode) throw new Error('请输入天梯专用口令');
+          if (nickname.length < 2) throw new Error('请填写 2–18 个字符的专属昵称');
+          const res = await api('/api/ladder/auth', {
+            method: 'POST',
+            body: JSON.stringify({ passcode, nickname, mode: 'auto' }),
+          });
+          ladderSaveToken(res.authToken);
+          ladder.data = res.ladder;
+          $('ladderPasscode').value = '';
+          $('ladderNickname').value = '';
+          if (res.issuedPasscode) {
+            toast(`注册成功！找回口令：${res.issuedPasscode}（请妥善保存）`);
+          } else {
+            toast(`注册成功，欢迎 ${res.me.nickname}！`);
+          }
         }
+        closeLadderModal();
+        loadLadder();
+        return;
       }
-      if (!ladder.target) return;
-      if (!ladder.authToken) {
-        if (ladder.requirePasscode && !passcode) throw new Error('请输入口令');
-        if (nickname.length < 2) throw new Error('请填写 2–18 个字符的专属昵称');
-      }
+
+      if (!ladder.authToken) throw new Error('请先登录后再发起挑战');
+      const baseModel = readFullBaseModel($('ladderBaseModel'), $('ladderModelVersion'), $('ladderCustomModel'), true);
+      if (!ladder.fileCode) throw new Error('请先选择 .js 坦克代码文件');
       btn.textContent = '3 秒沙盒体检中...';
       const res = await api('/api/ladder/challenge', {
         method: 'POST',
         body: JSON.stringify({
-          authToken: ladder.authToken || undefined,
-          passcode: ladder.authToken ? undefined : passcode,
-          nickname: ladder.authToken ? undefined : nickname,
+          authToken: ladder.authToken,
           baseModel,
           targetId: ladder.target.id,
           code: ladder.fileCode,
         }),
       });
       if (res.authToken) ladderSaveToken(res.authToken);
-      $('ladderPasscode').value = '';
-      if (res.issuedPasscode) {
-        toast(`已为你生成找回口令：${res.issuedPasscode}（请妥善保存）`);
-      } else {
-        toast('代码体检通过，挑战开始！');
-      }
+      toast('代码体检通过，挑战开始！');
       closeLadderModal();
       startLadderPolling(res.jobId, res.job);
       loadLadder();
@@ -3265,7 +3424,11 @@
     } finally {
       ladder.submitting = false;
       btn.disabled = false;
-      if (ladder.target) btn.textContent = '提交代码并开始挑战';
+      if (ladder.target) {
+        btn.textContent = '提交代码并开始挑战';
+      } else {
+        btn.textContent = ladder.authMode === 'recover' ? '登录' : '注册并登录';
+      }
     }
   }
 
@@ -3413,7 +3576,7 @@
           <td class="muted">第 ${g.pairNo} 组${g.swapped ? ' · 换边' : ''}</td>
           <td>${res}</td>
           <td>${g.durationSec}s${g.overtime ? ' ⚡' : ''}</td>
-          <td style="text-align:right;white-space:nowrap">
+          <td class="ladder-game-actions">
             <button type="button" class="btn-xs lr-play" data-g="${g.gameNo}">▶</button>
             <button type="button" class="btn-xs lr-video" data-g="${g.gameNo}" title="本地录制视频">🎥</button>
           </td>
@@ -3421,7 +3584,7 @@
     }).join('');
     body.innerHTML = `
       <div class="ladder-record-sum">
-        <div><strong>${typeLabel}</strong> · ${escapeHtml(rec.challengerNickname)} vs ${escapeHtml(rec.defenderDisplayTank || rec.defenderNickname)}</div>
+        <div><strong>${typeLabel}</strong> · ${escapeHtml(rec.challengerNickname)} <span class="badge model">${escapeHtml(rec.challengerBaseModel || '-')}</span> vs ${escapeHtml(rec.defenderDisplayTank || rec.defenderNickname)} <span class="badge model">${escapeHtml(rec.defenderBaseModel || '-')}</span></div>
         <div>比分 <strong>${rec.challengerWins} : ${rec.defenderWins}</strong>${rec.draws ? `（平 ${rec.draws}）` : ''} · ${resultTxt}${rankTxt}${rec.earlyStopped ? ' · 提前结束' : ''}</div>
         <div class="muted small">${when}</div>
       </div>
@@ -3518,8 +3681,9 @@
   document.querySelectorAll('[data-close="ladderModal"]').forEach(el => { el.onclick = () => closeLadderModal(); });
   document.querySelectorAll('[data-auth-mode]').forEach(b => { b.onclick = () => setLadderAuthMode(b.dataset.authMode); });
   $('ladderBaseModel').onchange = () => {
-    $('ladderCustomModelWrap').classList.toggle('hidden', $('ladderBaseModel').value !== 'Custom');
+    syncModelInputs($('ladderBaseModel'), $('ladderModelVersion'), $('ladderModelVersionWrap'), $('ladderCustomModelWrap'));
   };
+  syncModelInputs($('ladderBaseModel'), $('ladderModelVersion'), $('ladderModelVersionWrap'), $('ladderCustomModelWrap'));
   $('ladderFileInput').onchange = e => onLadderFile(e.target.files[0]);
   {
     const ldz = $('ladderDropZone');

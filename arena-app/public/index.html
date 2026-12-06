@@ -150,7 +150,14 @@
           <div class="table-wrap">
             <table class="score-table ladder-table">
               <thead>
-                <tr><th>名次</th><th>专属昵称</th><th>基座模型</th><th>胜场/总场数</th><th></th></tr>
+                <tr>
+                  <th>名次</th>
+                  <th>专属昵称</th>
+                  <th class="col-model">基座模型</th>
+                  <th>胜场/总场数</th>
+                  <th class="col-def col-def-desktop">被挑战记录</th>
+                  <th></th>
+                </tr>
               </thead>
               <tbody id="ladderTbody"></tbody>
             </table>
@@ -177,6 +184,11 @@
               <span id="ladderRecordBadge" class="badge">暂无</span>
             </div>
             <div id="ladderRecordBody" class="ladder-record-body"><p class="muted small">完成一次挑战后，本次挑战的全部对局回放会保存在这里（每人仅保留最近一次挑战）。</p></div>
+          </div>
+
+          <div id="ladderMyDefenseCard" class="card hidden">
+            <div class="section-head"><h3>🛡 我被挑战的记录</h3></div>
+            <div id="ladderMyDefenseBody"></div>
           </div>
         </div>
       </div>
@@ -290,10 +302,10 @@
               <button type="button" id="btnCarryOver" class="btn-xs">⏭ 沿用上一版</button>
             </div>
 
+            <label>坦克命名
+              <input id="inpTankName" type="text" maxlength="22" placeholder="例如：折线幽灵" />
+            </label>
             <div class="row-2">
-              <label>坦克命名
-                <input id="inpTankName" type="text" maxlength="22" placeholder="例如：折线幽灵" />
-              </label>
               <label>基座模型
                 <select id="selBaseModel">
                   <option value="Claude">Claude</option>
@@ -306,9 +318,12 @@
                   <option value="Custom">其他 / 自定义</option>
                 </select>
               </label>
+              <label id="modelVersionWrap">具体版本（必填）
+                <input id="inpModelVersion" type="text" maxlength="24" placeholder="例如：Opus 4.5 / Sonnet 4" />
+              </label>
             </div>
-            <label id="customModelWrap" class="hidden">自定义模型名称
-              <input id="inpCustomModel" type="text" maxlength="24" placeholder="例如：Kimi k2 / 自研规则引擎" />
+            <label id="customModelWrap" class="hidden">自定义模型及具体版本（必填）
+              <input id="inpCustomModel" type="text" maxlength="40" placeholder="例如：Kimi k2 / 自研规则引擎 v2" />
             </label>
             <label><span id="lblIterNote">坦克简介 / 战术思路</span>
               <textarea id="inpIterNote" rows="2" maxlength="160" placeholder="例如：主打 2 跳反弹预判与边缘走位避弹"></textarea>
@@ -467,7 +482,7 @@
       </div>
     </section>
 
-    <footer class="attribution-footer">
+    <footer id="portalAttributionFooter" class="attribution-footer">
       <span>Original Project: LLM Tank Arena</span> ·
       <span>Original Author: ch126</span> ·
       <span>Douyin: 20989472016</span> ·
@@ -520,8 +535,8 @@
 
       <div id="ladderAuthFields">
         <div class="ladder-auth-tabs">
-          <button type="button" class="btn-xs active" data-auth-mode="register">首次参赛</button>
-          <button type="button" class="btn-xs" data-auth-mode="recover">已有昵称 · 口令找回</button>
+          <button type="button" class="btn-xs active" data-auth-mode="recover">登录</button>
+          <button type="button" class="btn-xs" data-auth-mode="register">注册</button>
         </div>
         <label>天梯专用口令（RANK- 开头，一码一号，与建房口令不通用）
           <input id="ladderPasscode" type="password" maxlength="40" placeholder="输入管理员发放的天梯专用口令" autocomplete="off" />
@@ -535,21 +550,28 @@
         </label>
       </div>
 
-      <label>基座模型
-        <select id="ladderBaseModel">
-          <option value="Claude">Claude</option>
-          <option value="GPT">GPT</option>
-          <option value="Gemini">Gemini</option>
-          <option value="DeepSeek">DeepSeek</option>
-          <option value="豆包 Doubao">豆包 Doubao</option>
-          <option value="Qwen">Qwen</option>
-          <option value="Grok">Grok</option>
-          <option value="Custom">其他 / 自定义</option>
-        </select>
-      </label>
-      <label id="ladderCustomModelWrap" class="hidden">自定义模型名称
-        <input id="ladderCustomModel" type="text" maxlength="24" placeholder="例如：Kimi k2" />
-      </label>
+      <div id="ladderModelBlock">
+        <div class="row-2">
+          <label>基座模型
+            <select id="ladderBaseModel">
+              <option value="Claude">Claude</option>
+              <option value="GPT">GPT</option>
+              <option value="Gemini">Gemini</option>
+              <option value="DeepSeek">DeepSeek</option>
+              <option value="豆包 Doubao">豆包 Doubao</option>
+              <option value="Qwen">Qwen</option>
+              <option value="Grok">Grok</option>
+              <option value="Custom">其他 / 自定义</option>
+            </select>
+          </label>
+          <label id="ladderModelVersionWrap">具体版本（必填）
+            <input id="ladderModelVersion" type="text" maxlength="24" placeholder="例如：Opus 4.5 / Sonnet 4" />
+          </label>
+        </div>
+        <label id="ladderCustomModelWrap" class="hidden">自定义模型及具体版本（必填）
+          <input id="ladderCustomModel" type="text" maxlength="40" placeholder="例如：Kimi k2 / 自研规则引擎 v2" />
+        </label>
+      </div>
 
       <div id="ladderDropZone" class="drop-zone">
         <label class="drop-zone-inner" for="ladderFileInput">

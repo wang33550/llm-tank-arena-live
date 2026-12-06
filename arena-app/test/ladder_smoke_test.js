@@ -14,6 +14,7 @@ async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ladder_'));
   const { server, wss, ladder } = createArenaServer({
     ladderDir: tmp,
+    passcodeFile: '',
     passcode: 'RANK-AAA,RANK-BBB,RANK-CCC,TANK-ROOM1',
     ladderMaxGameSec: 6,
     ladderOvertimeMaxSec: 3,
@@ -43,9 +44,9 @@ async function main() {
   assert(r.status === 200 && r.data.ladder && r.data.ladder.maxGames === 10 && r.data.ladder.earlyStopWins === 6, '/api/config exposes ladder rules');
 
   // 1. Bad passcode & room passcode rejected in ladder, no player created
-  r = await j('/api/ladder/challenge', { method: 'POST', body: JSON.stringify({ passcode: 'WRONG', nickname: '张三', baseModel: 'GPT', targetId: 'gatekeeper_fablev2', code: fable }) });
+  r = await j('/api/ladder/auth', { method: 'POST', body: JSON.stringify({ passcode: 'WRONG', nickname: '张三', baseModel: 'GPT' }) });
   assert(r.status === 400 && /口令/.test(r.data.error), 'wrong passcode rejected');
-  r = await j('/api/ladder/challenge', { method: 'POST', body: JSON.stringify({ passcode: 'TANK-ROOM1', nickname: '张三', baseModel: 'GPT', targetId: 'gatekeeper_fablev2', code: fable }) });
+  r = await j('/api/ladder/auth', { method: 'POST', body: JSON.stringify({ passcode: 'TANK-ROOM1', nickname: '张三', baseModel: 'GPT' }) });
   assert(r.status === 400 && /建房口令/.test(r.data.error), 'room passcode blocked from ladder registration');
   r = await j('/api/rooms', { method: 'POST', body: JSON.stringify({ nickname: '混用者', passcode: 'RANK-AAA' }) });
   assert(r.status === 403 && /天梯赛专用口令/.test(r.data.error), 'ladder passcode blocked from room creation');
@@ -66,6 +67,11 @@ async function main() {
   r = await j(`/api/ladder?token=${tokA}`);
   assert(r.data.standings.length === 0 && r.data.me && !r.data.me.ranked, 'failed player not ranked');
   assert(r.data.gatekeeper.wins === 1 && r.data.gatekeeper.totalMatches === 1, 'gatekeeper stats counted');
+  const gatekeeperDefense = r.data.gatekeeper.defenseHistory[0];
+  assert(gatekeeperDefense.challengerNickname === '路人甲' && gatekeeperDefense.defended === true &&
+    gatekeeperDefense.rankBefore === null && gatekeeperDefense.rankAfter === null &&
+    r.data.gatekeeper.defenseWins === 1 && r.data.gatekeeper.defenseLosses === 0,
+  'gatekeeper defense history records 路人甲 and the successful defense');
 
   // 4. Same code same target blocked
   r = await j('/api/ladder/challenge', { method: 'POST', body: JSON.stringify({ authToken: tokA, baseModel: 'Qwen', targetId: 'gatekeeper_fablev2', code: idle }) });
@@ -113,6 +119,17 @@ async function main() {
   r = await j('/api/ladder');
   assert(r.data.standings[0].playerId === pC.id && r.data.standings[0].wins === 1 && r.data.standings[0].totalMatches === 1, 'standings updated #1 C (1/1)');
   assert(r.data.standings[1].playerId === pB.id && r.data.standings[1].wins === 0 && r.data.standings[1].totalMatches === 1, 'defender #2 B totalMatches counted (0/1)');
+  const standingB = r.data.standings[1];
+  const defenseB = standingB.defenseHistory[0];
+  assert(defenseB.challengerNickname === '攻擂C' && defenseB.challengerBaseModel === 'Gemini' && defenseB.defended === false &&
+    defenseB.defenderWins === job.defenderWins && defenseB.challengerWins === job.challengerWins && defenseB.draws === job.draws &&
+    defenseB.rankBefore === 1 && defenseB.rankAfter === 2 && defenseB.at === ladder.jobs.get(job.jobId).finishedAt &&
+    standingB.defenseCount === 1 && standingB.defenseLosses === 1,
+  'B defense history records the loss, score, rank change and settlement time');
+  const defenseC = r.data.standings[0].defenseHistory;
+  r = await j(`/api/ladder?token=${authB.authToken}`);
+  assert(JSON.stringify(r.data.me.defenseHistory) === JSON.stringify(standingB.defenseHistory),
+    'authenticated defender sees the same history as the standings');
 
   // #1 C self-upgrades using idle against own fablev2 -> fails & keeps fablev2 code
   r = await j('/api/ladder/challenge', { method: 'POST', body: JSON.stringify({ authToken: authC.authToken, targetId: pC.id, code: idle }) });
@@ -120,6 +137,10 @@ async function main() {
   job = await waitJob(r.data.jobId);
   assert(job.status === 'done' && !job.succeeded, '#1 weak code fails self_upgrade and keeps strong code');
   assert(fs.readFileSync(ladder._codePath(pC.id), 'utf8').includes('fable'), '#1 defense code preserved');
+  r = await j(`/api/ladder?token=${authC.authToken}`);
+  assert(defenseC.length === 0 && r.data.me.defenseCount === 0 && r.data.me.defenseHistory.length === 0 &&
+    r.data.standings[0].defenseHistory.length === 0,
+  'self_upgrade leaves C defense history and totals unchanged');
 
   // 8. Admin HTTP route is NOT exposed online
   r = await j('/api/ladder/admin', { method: 'POST', body: JSON.stringify({ action: 'rename' }) });
@@ -146,6 +167,10 @@ async function main() {
     const res = await fetch(fBase + u, { headers: { 'Content-Type': 'application/json' }, ...o });
     return { status: res.status, data: await res.json().catch(() => ({})) };
   };
+  r = await jf('/api/ladder');
+  assert(r.data.gatekeeper.defenseHistory[0].challengerNickname === '路人甲' &&
+    r.data.standings[1].defenseHistory[0].challengerNickname === '攻擂C',
+  'gatekeeper and player defense histories persist across restart');
   r = await jf('/api/rooms', { method: 'POST', body: JSON.stringify({ nickname: 'HostX', passcode: ladCode }) });
   assert(r.status === 403 && /天梯赛专用口令/.test(r.data.error), 'file-store blocks ladder code from creating room');
   r = await jf('/api/ladder/auth', { method: 'POST', body: JSON.stringify({ passcode: roomCode, nickname: 'PlayerX' }) });

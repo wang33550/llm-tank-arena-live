@@ -334,15 +334,26 @@
 
   function ensureHiDpiCanvas(canvas, bw, bh) {
     if (canvas && (canvas._fixedSize || canvas.dataset?.fixedSize === '1')) return;
-    const aspect = bw / Math.max(1, bh);
-    const cssW = canvas.clientWidth > 100 ? canvas.clientWidth : 900;
+    let cssW = canvas.clientWidth;
+    if (!(cssW > 40)) {
+      const parent = canvas.parentElement;
+      const style = parent && typeof window !== 'undefined' ? window.getComputedStyle?.(parent) : null;
+      const padding = (parseFloat(style?.paddingLeft) || 0) + (parseFloat(style?.paddingRight) || 0);
+      const parentW = (parent?.clientWidth || 0) - padding;
+      cssW = parentW > 40 ? parentW : 900;
+    }
+    const padCss = cssW < 480 ? 14 : 28;
+    const idealCssH = Math.round(Math.max(80, cssW - padCss * 2) * Math.max(1, bh) / Math.max(1, bw) + padCss * 2);
+    const vhCap = typeof window !== 'undefined' && window.innerHeight > 0
+      ? Math.max(200, Math.floor(window.innerHeight * 0.76)) : idealCssH;
+    const cssH = Math.max(180, Math.min(idealCssH, vhCap));
+    if (canvas.style && canvas.style.height !== `${cssH}px`) canvas.style.height = `${cssH}px`;
     const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-    const padX = 56, padY = 56;
-    const targetW = Math.round(cssW * dpr);
-    const targetH = Math.round(((cssW - padX) / aspect + padY) * dpr);
-    if (Math.abs(canvas.width - targetW) > 4 || Math.abs(canvas.height - targetH) > 4) {
-      canvas.width = Math.max(640, targetW);
-      canvas.height = Math.max(440, targetH);
+    const targetW = Math.max(1, Math.round(cssW * dpr));
+    const targetH = Math.max(1, Math.round(cssH * dpr));
+    if (Math.abs(canvas.width - targetW) > 1 || Math.abs(canvas.height - targetH) > 1) {
+      canvas.width = targetW;
+      canvas.height = targetH;
     }
   }
 
@@ -709,7 +720,8 @@
     const bh = b.y1 - b.y0;
     const cw = canvas.width;
     const ch = canvas.height;
-    const pad = 28;
+    const pad = canvas._fixedSize || canvas.dataset?.fixedSize === '1'
+      ? 28 : Math.max(14, Math.min(36, Math.round(Math.min(cw, ch) * 0.045)));
     const scale = Math.min((cw - pad * 2) / bw, (ch - pad * 2) / bh);
     const sx = vfx.shake ? (Math.random() - 0.5) * vfx.shake : 0;
     const sy = vfx.shake ? (Math.random() - 0.5) * vfx.shake : 0;
@@ -995,7 +1007,7 @@
     if (!canvas || !header || !header.board) return;
     const b = frame?.activeBoard || header.board;
     ensureHiDpiCanvas(canvas, b.x1 - b.x0, b.y1 - b.y0);
-    stepEffects(header, frame, dtReal);
+    if (dtReal !== 0) stepEffects(header, frame, dtReal);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     renderCyberScene(ctx, canvas, header, frame);

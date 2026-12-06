@@ -12,6 +12,7 @@ const { buildPlayerDiagnostic } = require('./scoring');
 const WORKER_PATH = path.join(__dirname, 'sim_worker.js');
 const DEFAULT_LADDER_DIR = path.join(__dirname, '..', 'data', 'ladder');
 const GATEKEEPER_ID = 'gatekeeper_fablev2';
+const MAX_DEFENSE_HISTORY = 50;
 
 const FABLE_V2_PATH = [
   path.join(__dirname, '..', '..', 'ai', 'fablev2.js'),
@@ -67,8 +68,29 @@ function sanitizeBaseModel(raw) {
   const cleaned = String(raw || 'Claude')
     .replace(/[\u0000-\u001F\u007F<>]/g, '')
     .trim()
-    .slice(0, 24);
+    .slice(0, 48);
   return cleaned || 'Claude';
+}
+
+function serializeDefenseEntry(entry) {
+  return {
+    challengeId: typeof entry.challengeId === 'string' ? entry.challengeId : null,
+    at: typeof entry.at === 'string' ? entry.at : null,
+    challengerNickname: typeof entry.challengerNickname === 'string' ? entry.challengerNickname : '',
+    challengerBaseModel: typeof entry.challengerBaseModel === 'string' ? entry.challengerBaseModel : '',
+    defended: entry.defended === true,
+    defenderWins: Number(entry.defenderWins) || 0,
+    challengerWins: Number(entry.challengerWins) || 0,
+    draws: Number(entry.draws) || 0,
+    rankBefore: Number(entry.rankBefore) || null,
+    rankAfter: Number(entry.rankAfter) || null,
+  };
+}
+
+function restoreDefenseHistory(history) {
+  return Array.isArray(history)
+    ? history.filter(entry => typeof entry?.defended === 'boolean').map(serializeDefenseEntry)
+    : [];
 }
 
 function writeAtomic(filePath, bufOrStr) {
@@ -127,6 +149,9 @@ class LadderManager {
         baseModel: '官方基准',
         wins: 0,
         totalMatches: 0,
+        defenseWins: 0,
+        defenseLosses: 0,
+        defenseHistory: [],
       },
       players: {},
     };
@@ -142,6 +167,21 @@ class LadderManager {
       const parsed = JSON.parse(raw);
       const base = this._emptyState();
       const players = parsed && typeof parsed.players === 'object' && parsed.players ? parsed.players : {};
+      for (const p of Object.values(players)) {
+        if (!p || typeof p !== 'object') continue;
+        const history = restoreDefenseHistory(Array.isArray(p.defenseHistory) ? p.defenseHistory : [p.lastDefenseMeta]);
+        const wins = history.filter(entry => entry.defended).length;
+        p.defenseWins = Number(p.defenseWins ?? wins) || 0;
+        p.defenseLosses = Number(p.defenseLosses ?? (history.length - wins)) || 0;
+        p.defenseHistory = history.slice(0, MAX_DEFENSE_HISTORY);
+        p.lastDefenseMeta = history[0] || null;
+      }
+      const savedGatekeeper = parsed?.gatekeeper || {};
+      const gatekeeperHistory = restoreDefenseHistory(savedGatekeeper.defenseHistory);
+      const gatekeeperWins = Number(savedGatekeeper.wins) || 0;
+      const gatekeeperMatches = Number(savedGatekeeper.totalMatches) || 0;
+      const gatekeeperDefenseWins = gatekeeperMatches ? gatekeeperWins : gatekeeperHistory.filter(entry => entry.defended).length;
+      const gatekeeperDefenseLosses = gatekeeperMatches ? Math.max(0, gatekeeperMatches - gatekeeperWins) : gatekeeperHistory.length - gatekeeperDefenseWins;
       const ladderOrder = Array.isArray(parsed?.ladderOrder)
         ? parsed.ladderOrder.filter(id => players[id] && players[id].ranked)
         : [];
@@ -151,8 +191,11 @@ class LadderManager {
         ladderOrder,
         gatekeeper: {
           ...base.gatekeeper,
-          wins: Number(parsed?.gatekeeper?.wins) || 0,
-          totalMatches: Number(parsed?.gatekeeper?.totalMatches) || 0,
+          wins: gatekeeperWins,
+          totalMatches: gatekeeperMatches,
+          defenseWins: Number(savedGatekeeper.defenseWins ?? gatekeeperDefenseWins) || 0,
+          defenseLosses: Number(savedGatekeeper.defenseLosses ?? gatekeeperDefenseLosses) || 0,
+          defenseHistory: gatekeeperHistory.slice(0, MAX_DEFENSE_HISTORY),
         },
         players,
       };
@@ -284,6 +327,9 @@ class LadderManager {
       authTokenHash: sha256Hex(`ladder_tok:${authToken}`),
       wins: 0,
       totalMatches: 0,
+      defenseWins: 0,
+      defenseLosses: 0,
+      defenseHistory: [],
       ranked: false,
       banned: false,
       createdAt: nowIso,
@@ -320,6 +366,38 @@ class LadderManager {
     return null;
   }
 
+  _serializeDefense(entity) {
+    const defenseWins = Number(entity?.defenseWins) || 0;
+    const defenseLosses = Number(entity?.defenseLosses) || 0;
+    const history = Array.isArray(entity?.defenseHistory) ? entity.defenseHistory : [];
+    return {
+      defenseWins,
+      defenseLosses,
+      defenseCount: defenseWins + defenseLosses || history.length,
+      defenseHistory: history.slice(0, 30).map(serializeDefenseEntry),
+    };
+  }
+
+  _recordDefense(defender, challenger, job, finishedAt, rankBefore = null, rankAfter = null) {
+    const entry = {
+      challengeId: job.id,
+      at: finishedAt,
+      challengerNickname: challenger.nickname,
+      challengerBaseModel: job.challengerBaseModel,
+      defended: !job.succeeded,
+      defenderWins: job.defenderWins,
+      challengerWins: job.challengerWins,
+      draws: job.draws,
+      rankBefore,
+      rankAfter,
+    };
+    defender.defenseWins = (defender.defenseWins || 0) + (entry.defended ? 1 : 0);
+    defender.defenseLosses = (defender.defenseLosses || 0) + (entry.defended ? 0 : 1);
+    defender.defenseHistory.unshift(entry);
+    if (defender.defenseHistory.length > MAX_DEFENSE_HISTORY) defender.defenseHistory.length = MAX_DEFENSE_HISTORY;
+    return entry;
+  }
+
   _serializeMe(player) {
     if (!player) return null;
     const rank = this._getRankOf(player.id);
@@ -331,6 +409,7 @@ class LadderManager {
       rank,
       wins: player.wins || 0,
       totalMatches: player.totalMatches || 0,
+      ...this._serializeDefense(player),
       latestChallengeMeta: player.latestChallengeMeta || null,
       lastDefenseMeta: player.lastDefenseMeta || null,
       activeJobId: this._findActiveJobForPlayer(player.id),
@@ -351,6 +430,7 @@ class LadderManager {
         baseModel: p.baseModel,
         wins: p.wins || 0,
         totalMatches: p.totalMatches || 0,
+        ...this._serializeDefense(p),
       });
     }
     return {
@@ -363,6 +443,7 @@ class LadderManager {
         baseModel: this.state.gatekeeper.baseModel,
         wins: this.state.gatekeeper.wins || 0,
         totalMatches: this.state.gatekeeper.totalMatches || 0,
+        ...this._serializeDefense(this.state.gatekeeper),
       },
       me: this._serializeMe(mePlayer),
       rules: {
@@ -818,6 +899,7 @@ class LadderManager {
     job.succeeded = succeeded;
     const rankBefore = this._getRankOf(challenger.id);
     job.rankBefore = rankBefore;
+    const finishedAt = new Date().toISOString();
 
     if (job.challengeType === 'gatekeeper') {
       this.state.gatekeeper.totalMatches = (this.state.gatekeeper.totalMatches || 0) + 1;
@@ -835,8 +917,10 @@ class LadderManager {
         this.state.gatekeeper.wins = (this.state.gatekeeper.wins || 0) + 1;
         challenger.lastFailedKey = `${GATEKEEPER_ID}:${job.challengerCodeHash}`;
       }
+      this._recordDefense(this.state.gatekeeper, challenger, job, finishedAt);
     } else if (job.challengeType === 'rank_up') {
       const defender = this.state.players[job.defenderId];
+      const defenderRankBefore = defender ? this._getRankOf(defender.id) : null;
       challenger.totalMatches = (challenger.totalMatches || 0) + 1;
       if (defender) {
         defender.totalMatches = (defender.totalMatches || 0) + 1;
@@ -863,14 +947,8 @@ class LadderManager {
         challenger.lastFailedKey = `${job.defenderId}:${job.challengerCodeHash}`;
       }
       if (defender) {
-        defender.lastDefenseMeta = {
-          at: new Date().toISOString(),
-          challengerNickname: challenger.nickname,
-          defended: !succeeded,
-          defenderWins: job.defenderWins,
-          challengerWins: job.challengerWins,
-          draws: job.draws,
-        };
+        const defenderRankAfter = this._getRankOf(defender.id);
+        defender.lastDefenseMeta = this._recordDefense(defender, challenger, job, finishedAt, defenderRankBefore, defenderRankAfter);
       }
     } else if (job.challengeType === 'self_upgrade') {
       if (succeeded) {
@@ -923,7 +1001,6 @@ class LadderManager {
       diagnosticJson = diagRes.json || null;
     } catch (_) {}
 
-    const finishedAt = new Date().toISOString();
     const challengeMeta = {
       challengeId: job.id,
       finishedAt,

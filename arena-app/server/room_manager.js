@@ -636,7 +636,7 @@ class RoomManager {
 
     const targetVer = room.currentRound - 1; // R1 -> v0, R2 -> v1, R3 -> v2, R4 -> v3
     const tankName = String(payload.tankName || seat.tankName || `Tank #${seat.seatId}`).trim().slice(0, 22);
-    const baseModel = String(payload.baseModel || seat.baseModel || 'Custom').trim().slice(0, 24);
+    const baseModel = String(payload.baseModel || seat.baseModel || 'Custom').trim().slice(0, 48);
     const iterationNote = String(payload.iterationNote || '').trim().slice(0, 160);
     const srcCode = String(payload.code || '');
 
@@ -687,7 +687,7 @@ class RoomManager {
 
     const targetVer = room.currentRound - 1;
     if (meta.tankName) seat.tankName = String(meta.tankName).trim().slice(0, 22);
-    if (meta.baseModel) seat.baseModel = String(meta.baseModel).trim().slice(0, 24);
+    if (meta.baseModel) seat.baseModel = String(meta.baseModel).trim().slice(0, 48);
     seat.iterationNote = String(meta.iterationNote || `沿用 v${prev.version} 未作改动`).trim().slice(0, 160);
     seat.currentVersion = targetVer;
     seat.preflight = prev.preflight;
@@ -717,7 +717,7 @@ class RoomManager {
     if (!seat) throw new Error('未找到选手席位。');
 
     if (meta.tankName) seat.tankName = String(meta.tankName).trim().slice(0, 22);
-    if (meta.baseModel) seat.baseModel = String(meta.baseModel).trim().slice(0, 24);
+    if (meta.baseModel) seat.baseModel = String(meta.baseModel).trim().slice(0, 48);
     if (meta.iterationNote !== undefined) seat.iterationNote = String(meta.iterationNote).trim().slice(0, 160);
 
     const targetVer = room.currentRound - 1;

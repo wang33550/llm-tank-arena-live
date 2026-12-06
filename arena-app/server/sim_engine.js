@@ -24,6 +24,133 @@ const MAX_GAME_SEC = 120.0;
 const SIM_DT = 1 / 60;
 const r1 = v => Math.round(v * 10) / 10;
 
+const WEAPON_ZH = {
+  Default: '普通炮弹',
+  Laser: '激光瞄准',
+  FragBomb: '破片弹',
+  GatlingGun: '加特林机枪',
+  HomingMissile: '追踪导弹',
+  DeathRay: '死亡射线',
+  Mines: '地雷',
+  RCMissile: '遥控导弹',
+  WallBreaker: '破墙弹',
+  Tribullet: '三连发散弹',
+};
+
+function dirAscii(angleDeg) {
+  const a = ((angleDeg % 360) + 360) % 360;
+  if (a >= 315 || a < 45) return '>';
+  if (a >= 45 && a < 135) return 'v';
+  if (a >= 135 && a < 225) return '<';
+  return '^';
+}
+
+function dirTextZh(angleDeg) {
+  const a = ((angleDeg % 360) + 360) % 360;
+  const dirs = ['正右', '右下', '正下', '左下', '正左', '左上', '正上', '右上'];
+  const idx = Math.round(a / 45) % 8;
+  return `${dirs[idx]}${Math.round(a)}°`;
+}
+
+function cellCoordOf(TT, x, y, cols, rows) {
+  const ox = TT.INNER.x0 + 1;
+  const oy = TT.INNER.y0 + 1;
+  const tile = TT.TILE || 72;
+  const c = Math.max(0, Math.min(cols - 1, Math.floor((x - ox) / tile)));
+  const r = Math.max(0, Math.min(rows - 1, Math.floor((y - oy) / tile)));
+  return { c, r, label: `${String.fromCharCode(65 + c)}${r + 1}` };
+}
+
+function renderAsciiMazeSnapshot(TT, R, cols, rows, slotToSeat) {
+  const g = R.maze?.g;
+  if (!g) return '';
+  const grid = Array.from({ length: rows }, () => Array.from({ length: cols }, () => '   '));
+
+  for (const b of R.bullets || []) {
+    if (b.dead) continue;
+    const { c, r } = cellCoordOf(TT, b.x, b.y, cols, rows);
+    if (grid[r][c] === '   ') grid[r][c] = ' . ';
+  }
+  for (const m of R.mines || []) {
+    if (m.dead) continue;
+    const { c, r } = cellCoordOf(TT, m.x, m.y, cols, rows);
+    grid[r][c] = m.armed ? ' x ' : ' o ';
+  }
+  for (const p of R.powerups || []) {
+    if (p.dead) continue;
+    const { c, r } = cellCoordOf(TT, p.x, p.y, cols, rows);
+    grid[r][c] = ' * ';
+  }
+  for (const m of R.missiles || []) {
+    if (m.dead) continue;
+    const { c, r } = cellCoordOf(TT, m.x, m.y, cols, rows);
+    grid[r][c] = `M${dirAscii(m.a)} `;
+  }
+  for (const t of R.tanks || []) {
+    if (!t.alive) continue;
+    const { c, r } = cellCoordOf(TT, t.x, t.y, cols, rows);
+    const sId = slotToSeat.get(t.id) || t.id;
+    const tag = `${sId}${dirAscii(t.a)}`;
+    grid[r][c] = tag.length === 2 ? `${tag} ` : tag.slice(0, 3);
+  }
+
+  const lines = [];
+  const colHdr = '   ' + Array.from({ length: cols }, (_, c) => ` ${String.fromCharCode(65 + c)}  `).join('');
+  lines.push(colHdr.trimEnd());
+  for (let r = 0; r < rows; r++) {
+    let topLine = '  +';
+    let midLine = `${String(r + 1).padStart(2, ' ')}`;
+    for (let c = 0; c < cols; c++) {
+      const hasTop = g[c]?.[r]?.has('R');
+      topLine += (hasTop ? '---' : '   ') + '+';
+      const hasLeft = g[c]?.[r]?.has('D');
+      midLine += (hasLeft ? '|' : ' ') + grid[r][c];
+    }
+    const hasRight = g[cols]?.[r]?.has('D');
+    midLine += hasRight ? '|' : ' ';
+    lines.push(topLine);
+    lines.push(midLine);
+  }
+  let botLine = '  +';
+  for (let c = 0; c < cols; c++) {
+    const hasBot = g[c]?.[rows]?.has('R');
+    botLine += (hasBot ? '---' : '   ') + '+';
+  }
+  lines.push(botLine);
+  return lines.join('\n');
+}
+
+function formatFactTimelineMarkdown(games, participants = []) {
+  const nameBySeat = new Map((participants || []).map(p => [p.seatId, p.displayName || p.tankName || `Seat-${p.seatId}`]));
+  const lines = ['# 客观时间线战报', ''];
+  for (const g of games || []) {
+    lines.push(`## 第 ${g.gameNo} 局（Seed ${g.seed}）`);
+    const facts = [...(g.factTimeline || [])].sort((a, b) => a.t - b.t || a.tick - b.tick);
+    if (facts.length === 0) {
+      lines.push('- 本局无道具拾取或击杀记录');
+    } else {
+      for (const f of facts) {
+        const tStr = `\`t=${Number(f.t).toFixed(2)}s\``;
+        const loc = f.cell ? `（坐标 ${f.cell}）` : '';
+        if (f.type === 'pickup') {
+          const pName = f.tankName || nameBySeat.get(f.seatId) || `Seat-${f.seatId}`;
+          lines.push(`- ${tStr} **${pName}** 拾取了道具 **${f.weaponZh} (${f.weapon})**${loc}`);
+        } else if (f.type === 'kill') {
+          const vName = f.victimName || nameBySeat.get(f.victimSeatId) || `Seat-${f.victimSeatId}`;
+          const kName = f.killerName || nameBySeat.get(f.killerSeatId) || (f.killerSeatId ? `Seat-${f.killerSeatId}` : '');
+          if (f.self || !kName || f.killerSeatId === f.victimSeatId) {
+            lines.push(`- ${tStr} **${vName}** ${f.detailHow || f.how}${loc}`);
+          } else {
+            lines.push(`- ${tStr} **${kName}** 使用 **${f.detailHow || f.how}** 击杀了 **${vName}**${loc}`);
+          }
+        }
+      }
+    }
+    lines.push('');
+  }
+  return lines.join('\n');
+}
+
 const MAP_PRESETS = {
   '5x5': { cols: 5, rows: 5, label: '微型 5×5（高爆发）' },
   '7x7': { cols: 7, rows: 7, label: '紧凑 7×7（快节奏）' },
@@ -217,6 +344,74 @@ function applyLayout(wide) {
     /get MAX_PLAYERS\(\) \{ return MAX_PLAYERS; \},/,
     `setBoardSize,\n  get MAX_PLAYERS() { return MAX_PLAYERS; },`
   );
+  // Inject passive kill/frag provenance metadata without altering RNG or ally/kill rules
+  src = src.replace(
+    /let killBounces = 0;\r?\nconst CAUSE_ZH = \{[^}]+\};\r?\nfunction feedKill\(t, ownerId, cause\) \{[\s\S]*?\r?\n\}/,
+    `let killBounces = 0;
+let killRealOwner = 0;
+let killFragSource = '';
+let _fragMeta = null;
+const CAUSE_ZH = { frag: '破片', homing: '追踪导弹', rc: '遥控导弹', ray: '死亡射线', turret: '炮口顶墙' };
+function feedKill(t, ownerId, cause) {
+  if (!R.feed) R.feed = [];
+  const bullet = cause.startsWith('bullet');
+  const how = bullet ? (killBounces ? \`反弹 \${killBounces} 次\` : '直射') : (CAUSE_ZH[cause] || cause);
+  let detailHow = how;
+  if (bullet) {
+    const bKind = cause.slice(7);
+    const wpnName = bKind === 'small' ? '加特林机枪' : bKind === 'large' ? '破片弹本体' : '普通炮弹';
+    detailHow = killBounces ? \`\${wpnName}（反弹 \${killBounces} 次）\` : \`\${wpnName}（直射）\`;
+  } else if (cause === 'frag' && killFragSource) {
+    detailHow = killFragSource;
+  }
+  const realK = killRealOwner || ownerId || 0;
+  const realSelf = realK === t.id;
+  const e = {
+    t: R.time,
+    victim: t.id,
+    killer: ownerId && ownerId !== t.id ? ownerId : 0,
+    realKiller: realK && realK !== t.id ? realK : 0,
+    how,
+    detailHow,
+    bounces: bullet ? killBounces : 0,
+    rawCause: cause,
+    self: ownerId === t.id,
+    realSelf,
+  };
+  if (e.self) e.how = cause === 'turret' ? '开火时炮口在墙里' : bullet ? \`被自己的子弹打死\${killBounces ? \`（反弹 \${killBounces} 次）\` : ''}\` : \`被自己的\${how}炸死\`;
+  if (e.realSelf) e.detailHow = cause === 'turret' ? '开火时炮口在墙里' : bullet ? \`被自己的\${cause === 'bullet:small' ? '加特林子弹' : '子弹'}打死\${killBounces ? \`（反弹 \${killBounces} 次）\` : ''}\` : \`被自己的\${detailHow}炸死\`;
+  R.feed.push(e);
+  G.feedLog = (G.feedLog || []).concat(e).slice(-40);
+}`
+  );
+  src = src.replace(
+    /function detonate\(b\) \{[\s\S]*?\r?\n\}\r?\nfunction burst\(x, y, n, owner, jitter\) \{[\s\S]*?\r?\n\}/,
+    `function detonate(b) {
+  b.dead = true;
+  play('boom');
+  R.shake = 4; R.shakeT = 0.4;
+  _fragMeta = { realOwner: b.owner, fragSource: '破片弹爆炸破片' };
+  burst(b.x, b.y, Math.floor(rand(25, 31)), G.teams ? b.owner : 0, 0);
+  _fragMeta = null;
+  const t = tankById(b.owner);
+  if (t && t.anim === 'FragBomb') setWeapon(t, 'Default');
+}
+function burst(x, y, n, owner, jitter) {
+  for (let i = 0; i < n; i++) {
+    R.frags.push({ x: x + rand(-jitter, jitter), y: y + rand(-jitter, jitter), a: rand(0, 360), speed: 200,
+      acc: rand(-70, -50), owner, realOwner: _fragMeta ? _fragMeta.realOwner : owner, fragSource: _fragMeta ? _fragMeta.fragSource : '破片',
+      alpha: 1, fading: false, kill: true });
+  }
+}`
+  );
+  src = src.replace(
+    /later\(0\.35, \(\) => \{ mine\.dead = true; play\('boom'\); R\.shake = 4; R\.shakeT = 0\.4; burst\(mine\.x, mine\.y, Math\.floor\(rand\(30, 36\)\), mine\.owner, 5\); \}\);/,
+    `later(0.35, () => { mine.dead = true; play('boom'); R.shake = 4; R.shakeT = 0.4; _fragMeta = { realOwner: mine.owner, fragSource: '地雷破片' }; burst(mine.x, mine.y, Math.floor(rand(30, 36)), mine.owner, 5); _fragMeta = null; });`
+  );
+  src = src.replace(
+    /if \(f\.kill\) for \(const t of R\.tanks\) if \(t\.alive && !ally\(f\.owner, t\.id\) && circleVsOBB\(f\.x, f\.y, 2\.5, tankOBB\(t\)\)\) \{ killTank\(t, f\.owner, 'frag'\); f\.dead = true; break; \}/,
+    `if (f.kill) for (const t of R.tanks) if (t.alive && !ally(f.owner, t.id) && circleVsOBB(f.x, f.y, 2.5, tankOBB(t))) { killRealOwner = f.realOwner || f.owner; killFragSource = f.fragSource || ''; killTank(t, f.owner, 'frag'); killRealOwner = 0; killFragSource = ''; f.dead = true; break; }`
+  );
   return src;
 }
 
@@ -299,6 +494,7 @@ function runSimulationPhase({
   activeList,
   allSeats,
   seatColors,
+  seatNameMap,
   baseKillsBySeat,
   timeOffset,
   maxTicks,
@@ -310,6 +506,8 @@ function runSimulationPhase({
   gameNo,
   progressTotalSec,
   frameStride = 2,
+  emitVisionFeed = false,
+  visionStepTicks = 30,
   hooks,
   accum,
 }) {
@@ -347,6 +545,7 @@ function runSimulationPhase({
     }
 
     const evTime = Number((timeOffset + R.time).toFixed(2));
+    const tickFacts = [];
     for (const t of R.tanks) {
       const sId = slotToSeat.get(t.id) || t.id;
       const curWpn = t.anim || 'Default';
@@ -354,6 +553,23 @@ function runSimulationPhase({
       if (t.alive && curWpn !== 'Default' && curWpn !== prevWpn) {
         accum.sfxEvents.push([evTime, 'pickup', r1(t.x), r1(t.y), sId]);
         accum.matchEvents.push({ t: evTime, type: 'pickup', seatId: sId, weapon: curWpn });
+        const cell = cellCoordOf(TT, t.x, t.y, cols, rows);
+        const fPickup = {
+          gameNo,
+          t: evTime,
+          tick: accum.globalTickOffset + tick,
+          isOvertime: !!isOvertime,
+          type: 'pickup',
+          seatId: sId,
+          tankName: seatNameMap.get(sId) || `Seat-${sId}`,
+          weapon: curWpn,
+          weaponZh: WEAPON_ZH[curWpn] || curWpn,
+          cell: cell.label,
+          x: r1(t.x),
+          y: r1(t.y),
+        };
+        accum.factTimeline.push(fPickup);
+        tickFacts.push(fPickup);
       }
       if (prevWpn === 'WallBreaker' && curWpn === 'Default') {
         lastWallBreakerSeat = sId;
@@ -377,8 +593,10 @@ function runSimulationPhase({
       prevFirePresses.set(t.id, presses);
     }
 
+    let wallBrokeThisTick = false;
     if (R.walls.rects.length !== prevWallsLen) {
       prevWallsLen = R.walls.rects.length;
+      wallBrokeThisTick = true;
       const snap = { t: evTime, walls: R.walls.rects.map(mapWall) };
       if (isOvertime) {
         snap.board = { ...TT.INNER };
@@ -400,6 +618,7 @@ function runSimulationPhase({
       const ev = R.feed[accum.seenFeedCount++];
       const vSeat = slotToSeat.get(ev.victim) || ev.victim;
       const kSeat = ev.killer ? (slotToSeat.get(ev.killer) || ev.killer) : 0;
+      const realKSeat = ev.realKiller ? (slotToSeat.get(ev.realKiller) || ev.realKiller) : (ev.realSelf ? vSeat : kSeat);
       const vTank = R.tanks[ev.victim - 1];
       const killT = Number((timeOffset + ev.t).toFixed(2));
       accum.deathTime.set(vSeat, killT);
@@ -416,6 +635,27 @@ function runSimulationPhase({
       };
       accum.capturedKillFeed.push(killEntry);
       accum.matchEvents.push({ type: 'kill', ...killEntry });
+      const vCell = vTank ? cellCoordOf(TT, vTank.x, vTank.y, cols, rows).label : '';
+      const fKill = {
+        gameNo,
+        t: killT,
+        tick: accum.globalTickOffset + tick,
+        isOvertime: !!isOvertime,
+        type: 'kill',
+        killerSeatId: realKSeat,
+        killerName: realKSeat ? (seatNameMap.get(realKSeat) || `Seat-${realKSeat}`) : '',
+        victimSeatId: vSeat,
+        victimName: seatNameMap.get(vSeat) || `Seat-${vSeat}`,
+        how: ev.how,
+        detailHow: ev.detailHow || ev.how,
+        bounces: ev.bounces || 0,
+        self: !!ev.realSelf,
+        cell: vCell,
+        x: vTank ? r1(vTank.x) : 0,
+        y: vTank ? r1(vTank.y) : 0,
+      };
+      accum.factTimeline.push(fKill);
+      tickFacts.push(fKill);
       if (!accum.preDeathSlices[vSeat]) {
         accum.preDeathSlices[vSeat] = [...(accum.preDeathBuf.get(vSeat) || [])];
       }
@@ -446,7 +686,8 @@ function runSimulationPhase({
 
     const needSlice = !R.ending && tick % 4 === 0;
     const needFrame = tick % frameStride === 0;
-    if (needSlice || needFrame) {
+    const needVision = emitVisionFeed && (tick === 0 || tick % visionStepTicks === 0 || tickFacts.length > 0 || wallBrokeThisTick || (R.ending && endedTick < 0));
+    if (needSlice || needFrame || needVision) {
       const activeBySeat = new Map();
       for (const item of activeList) {
         const t = R.tanks[item.slotId - 1];
@@ -503,6 +744,89 @@ function runSimulationPhase({
           keys: ctrl ? encodeKeys(ctrl.cur) : 0,
           speed: Math.round(t.s || 0),
           minPx: dInfo.minPx,
+          canFire: R.time - (t.lastShotT ?? -1) >= 0.1,
+          cell: cellCoordOf(TT, t.x, t.y, cols, rows).label,
+        });
+      }
+
+      if (needVision) {
+        const tankStatesVision = allSeats.map((seatId) => {
+          const cur = activeBySeat.get(seatId);
+          if (!cur) {
+            return {
+              seatId,
+              name: seatNameMap.get(seatId) || `Seat-${seatId}`,
+              alive: false,
+              x: 0, y: 0, angle: 0, dirText: '-', cell: '-',
+              speed: 0, weapon: 'Default', danger: 0, kills: baseKillsBySeat.get(seatId) || 0, canFire: false,
+            };
+          }
+          return {
+            seatId,
+            name: seatNameMap.get(seatId) || `Seat-${seatId}`,
+            alive: !!cur.alive,
+            x: cur.x,
+            y: cur.y,
+            angle: r1(((cur.a % 360) + 360) % 360),
+            dirText: dirTextZh(cur.a),
+            cell: cur.cell,
+            speed: cur.speed,
+            weapon: cur.weapon,
+            danger: cur.danger,
+            kills: cur.kills,
+            canFire: cur.canFire,
+          };
+        });
+        const bulletsVision = R.bullets.filter(b => !b.dead).map(b => ({
+          ownerSeat: slotToSeat.get(b.owner) || 0,
+          ownerName: seatNameMap.get(slotToSeat.get(b.owner) || 0) || '',
+          kind: b.kind,
+          bounces: b.bounces || 0,
+          x: r1(b.x),
+          y: r1(b.y),
+          vx: r1(b.vx),
+          vy: r1(b.vy),
+          r: r1(b.r),
+          cell: cellCoordOf(TT, b.x, b.y, cols, rows).label,
+        }));
+        const powerupsVision = R.powerups.filter(p => !p.dead).map(p => ({
+          weapon: TT.POWERUP_WEAPON[p.frame] || 'Default',
+          weaponZh: WEAPON_ZH[TT.POWERUP_WEAPON[p.frame]] || '道具',
+          cell: cellCoordOf(TT, p.x, p.y, cols, rows).label,
+          x: r1(p.x),
+          y: r1(p.y),
+        }));
+        const minesVision = R.mines.filter(m => !m.dead).map(m => ({
+          ownerSeat: slotToSeat.get(m.owner) || 0,
+          armed: !!m.armed,
+          cell: cellCoordOf(TT, m.x, m.y, cols, rows).label,
+          x: r1(m.x),
+          y: r1(m.y),
+        }));
+        const missilesVision = R.missiles.filter(m => !m.dead).map(m => ({
+          ownerSeat: slotToSeat.get(m.owner) || 0,
+          kind: m.kind,
+          homing: !!m.homing,
+          cell: cellCoordOf(TT, m.x, m.y, cols, rows).label,
+          x: r1(m.x),
+          y: r1(m.y),
+        }));
+        accum.visionFeed.push({
+          frameIdx: accum.globalTickOffset + tick,
+          t: evTime,
+          isOvertime: !!isOvertime,
+          ended: !!R.ending,
+          cols,
+          rows,
+          aliveCount: aliveNow.length,
+          totalCount: allSeats.length,
+          asciiMap: renderAsciiMazeSnapshot(TT, R, cols, rows, slotToSeat),
+          tanks: tankStatesVision,
+          bullets: bulletsVision,
+          powerups: powerupsVision,
+          mines: minesVision,
+          missiles: missilesVision,
+          events: tickFacts,
         });
       }
 
@@ -597,6 +921,8 @@ function runGame(params, hooks = {}) {
     overtimeOn = true,
     overtimeMaxSec: rawOvertimeMaxSec,
     frameStride: rawFrameStride = 2,
+    emitVisionFeed = false,
+    visionStepTicks = 30,
     fixedSeatColors = null,
     players, // [{ seatId, tankName, baseModel, version, code }]
   } = params;
@@ -611,6 +937,7 @@ function runGame(params, hooks = {}) {
   const seatColors = fixedSeatColors
     ? Object.fromEntries(players.map((p, i) => [p.seatId, [...(fixedSeatColors[p.seatId] || rawDynColors[i + 1] || [80, 80, 80])]]))
     : Object.fromEntries(players.map((p, i) => [p.seatId, rawDynColors[i + 1]]));
+  const seatNameMap = new Map(players.map(p => [p.seatId, p.tankName || `Seat-${p.seatId}`]));
 
   const TT = createIsolatedEngine(count, cols, rows, seed);
   const sandboxedList = setupPlayersOnEngine(TT, players, seed, seatColors, roundNo, gameNo, powerupsOn);
@@ -630,6 +957,9 @@ function runGame(params, hooks = {}) {
     sfxEvents: [],
     wallSnapshots: [],
     frames: [],
+    factTimeline: [],
+    visionFeed: [],
+    globalTickOffset: 0,
     seenFeedCount: 0,
   };
 
@@ -638,6 +968,7 @@ function runGame(params, hooks = {}) {
     activeList: sandboxedList,
     allSeats,
     seatColors,
+    seatNameMap,
     baseKillsBySeat: new Map(allSeats.map(s => [s, 0])),
     timeOffset: 0,
     maxTicks: Math.round(maxGameSec * 60),
@@ -649,9 +980,12 @@ function runGame(params, hooks = {}) {
     gameNo,
     progressTotalSec: maxGameSec,
     frameStride,
+    emitVisionFeed,
+    visionStepTicks,
     hooks,
     accum,
   });
+  accum.globalTickOffset += Math.round(regPhase.phaseEndSec * 60) + 90;
 
   const baseKillsBySeat = new Map(sandboxedList.map(it => [it.seatId, TT.R.kills[it.slotId] || 0]));
   const aliveFinal = new Map(sandboxedList.map(it => [it.seatId, TT.R.tanks[it.slotId - 1].alive]));
@@ -716,6 +1050,7 @@ function runGame(params, hooks = {}) {
         activeList: otSandboxed,
         allSeats,
         seatColors,
+        seatNameMap,
         baseKillsBySeat,
         timeOffset: otStartSec,
         maxTicks: Math.round(overtimeMaxSec * 60),
@@ -727,6 +1062,8 @@ function runGame(params, hooks = {}) {
         gameNo,
         progressTotalSec: otStartSec + overtimeMaxSec,
         frameStride,
+        emitVisionFeed,
+        visionStepTicks,
         hooks,
         accum,
       });
@@ -821,15 +1158,19 @@ function runGame(params, hooks = {}) {
     preDeathSlices: accum.preDeathSlices,
     sfxEvents: accum.sfxEvents,
     frames: accum.frames,
+    factTimeline: accum.factTimeline,
+    visionFeed: accum.visionFeed,
   };
 }
 
 module.exports = {
   MAP_PRESETS,
+  WEAPON_ZH,
   chooseBoardSize,
   resolveBoardSize,
   chooseOvertimeBoardSize,
   generateDynamicColors,
   encodeKeys,
+  formatFactTimelineMarkdown,
   runGame,
 };
