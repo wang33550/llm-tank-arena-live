@@ -75,11 +75,11 @@
   function toast(msg, isErr = false) {
     const el = $('toast');
     el.textContent = msg;
-    el.classList.toggle('is-err', Boolean(isErr));
+    el.classList.toggle('is-err', Boolean(isErr)); el.style.borderColor = '';
     el.classList.remove('hidden');
     el.onclick = () => el.classList.add('hidden');
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => el.classList.add('hidden'), 2800);
+    toast._t = setTimeout(() => el.classList.add('hidden'), 3200);
   }
 
   async function copyText(text) {
@@ -113,7 +113,7 @@
     return true;
   }
 
-  function showHighlightBanner(text, borderColor = '#fbbf24') {
+  function showHighlightBanner(text, borderColor = '#f0a43a') {
     const el = $('highlightToastBar');
     if (!el || !state.bannerEnabled) return;
     el.textContent = text;
@@ -133,10 +133,54 @@
     return data;
   }
 
+  let portalMotion = null;   // set up near the end of the file (portal map clock)
+  const VIEW_IDS = ['viewPortal', 'viewEntry', 'viewLadder', 'viewLobby', 'viewMatch', 'viewResults'];
+  const prefersReducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function finishLeavingView(el) {
+    if (!el) return;
+    el.classList.remove('view-leaving');
+    el.style.top = el.style.left = el.style.width = '';
+    if (!el.dataset.keepVisible) el.classList.add('hidden');
+  }
+
+  // 8 · View switch: the new view is shown at once (so layout and canvas sizing see real sizes) and fades in,
+  // while the old one is lifted out of the flow at its current spot and fades out on top.
   function showView(name) {
-    ['viewPortal', 'viewEntry', 'viewLadder', 'viewLobby', 'viewMatch', 'viewResults'].forEach(v => $(v)?.classList.add('hidden'));
-    $(name).classList.remove('hidden');
+    const next = $(name);
+    const cur = VIEW_IDS.map(id => $(id)).find(el => el && el !== next && !el.classList.contains('hidden') && !el.classList.contains('view-leaving'));
+    document.querySelectorAll('.view.view-leaving').forEach(finishLeavingView);
+    const animate = cur && !prefersReducedMotion();
+    if (animate) {
+      cur.style.top = cur.offsetTop + 'px';
+      cur.style.left = cur.offsetLeft + 'px';
+      cur.style.width = cur.offsetWidth + 'px';
+      cur.classList.add('view-leaving');
+      cur.addEventListener('animationend', () => finishLeavingView(cur), { once: true });
+      setTimeout(() => { if (cur.classList.contains('view-leaving')) finishLeavingView(cur); }, 400);
+    }
+    VIEW_IDS.forEach(id => { const el = $(id); if (el && el !== next && el !== (animate ? cur : null)) el.classList.add('hidden'); });
+    const wasHidden = next.classList.contains('hidden');
+    next.classList.remove('hidden');
+    if (wasHidden && animate) {
+      next.classList.remove('view-entering');
+      void next.offsetWidth;
+      next.classList.add('view-entering');
+      next.addEventListener('animationend', () => next.classList.remove('view-entering'), { once: true });
+    }
+    if (name === 'viewPortal') {
+      if (typeof renderPortalLadderTop === 'function') renderPortalLadderTop();
+      if (wasHidden) runPortalCountUp();
+    }
     $('portalAttributionFooter')?.classList.toggle('hidden', name !== 'viewPortal');
+    if (portalMotion) portalMotion.sync();
+    const navKey = name === 'viewLadder' || state.ladderReplay ? 'viewLadder'
+      : (name === 'viewPortal' ? 'viewPortal' : 'viewEntry');
+    document.querySelectorAll('.rail-btn[data-nav]').forEach(b => {
+      const on = b.dataset.nav === navKey;
+      b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
   }
 
   function clearSavedSession(code) {
@@ -319,27 +363,27 @@
       <svg class="load-tank-svg" viewBox="0 0 110 78" aria-hidden="true">
         <defs>
           <linearGradient id="hullGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#1e293b"/>
+            <stop offset="0%" stop-color="#2a2a2d"/>
             <stop offset="100%" stop-color="#090d16"/>
           </linearGradient>
         </defs>
-        <circle cx="48" cy="39" r="32" fill="none" stroke="rgba(251,191,36,0.16)" stroke-width="1" stroke-dasharray="4 4"/>
-        <rect x="18" y="12" width="56" height="12" rx="3" fill="#0b111e" stroke="#475569" stroke-width="1.4"/>
-        <rect x="18" y="54" width="56" height="12" rx="3" fill="#0b111e" stroke="#475569" stroke-width="1.4"/>
-        <line x1="25" y1="13" x2="25" y2="23" stroke="#d4af37" stroke-opacity="0.45" stroke-width="1.4"/>
-        <line x1="36" y1="13" x2="36" y2="23" stroke="#d4af37" stroke-opacity="0.45" stroke-width="1.4"/>
-        <line x1="47" y1="13" x2="47" y2="23" stroke="#d4af37" stroke-opacity="0.45" stroke-width="1.4"/>
-        <line x1="58" y1="13" x2="58" y2="23" stroke="#d4af37" stroke-opacity="0.45" stroke-width="1.4"/>
-        <line x1="25" y1="55" x2="25" y2="65" stroke="#d4af37" stroke-opacity="0.45" stroke-width="1.4"/>
-        <line x1="36" y1="55" x2="36" y2="65" stroke="#d4af37" stroke-opacity="0.45" stroke-width="1.4"/>
-        <line x1="47" y1="55" x2="47" y2="65" stroke="#d4af37" stroke-opacity="0.45" stroke-width="1.4"/>
-        <line x1="58" y1="55" x2="58" y2="65" stroke="#d4af37" stroke-opacity="0.45" stroke-width="1.4"/>
+        <circle cx="48" cy="39" r="32" fill="none" stroke="rgba(240, 164, 58,0.16)" stroke-width="1" stroke-dasharray="4 4"/>
+        <rect x="18" y="12" width="56" height="12" rx="3" fill="#1b1b1d" stroke="#5e5e64" stroke-width="1.4"/>
+        <rect x="18" y="54" width="56" height="12" rx="3" fill="#1b1b1d" stroke="#5e5e64" stroke-width="1.4"/>
+        <line x1="25" y1="13" x2="25" y2="23" stroke="#e8f5a3" stroke-opacity="0.45" stroke-width="1.4"/>
+        <line x1="36" y1="13" x2="36" y2="23" stroke="#e8f5a3" stroke-opacity="0.45" stroke-width="1.4"/>
+        <line x1="47" y1="13" x2="47" y2="23" stroke="#e8f5a3" stroke-opacity="0.45" stroke-width="1.4"/>
+        <line x1="58" y1="13" x2="58" y2="23" stroke="#e8f5a3" stroke-opacity="0.45" stroke-width="1.4"/>
+        <line x1="25" y1="55" x2="25" y2="65" stroke="#e8f5a3" stroke-opacity="0.45" stroke-width="1.4"/>
+        <line x1="36" y1="55" x2="36" y2="65" stroke="#e8f5a3" stroke-opacity="0.45" stroke-width="1.4"/>
+        <line x1="47" y1="55" x2="47" y2="65" stroke="#e8f5a3" stroke-opacity="0.45" stroke-width="1.4"/>
+        <line x1="58" y1="55" x2="58" y2="65" stroke="#e8f5a3" stroke-opacity="0.45" stroke-width="1.4"/>
         <rect x="21" y="21" width="50" height="36" rx="5" fill="url(#hullGrad)" stroke="${rgb}" stroke-width="2.4"/>
-        <rect x="27" y="26" width="38" height="26" rx="3" fill="${rgb}" fill-opacity="0.16" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1"/>
-        <rect x="52" y="34" width="44" height="10" rx="3" fill="#1e293b" stroke="${rgb}" stroke-width="1.8"/>
-        <rect x="90" y="32.5" width="7" height="13" rx="2" fill="#fbbf24"/>
-        <circle cx="46" cy="39" r="13" fill="#0f172a" stroke="${rgb}" stroke-width="2.2"/>
-        <circle cx="46" cy="39" r="5" fill="#fbbf24"/>
+        <rect x="27" y="26" width="38" height="26" rx="3" fill="${rgb}" fill-opacity="0.16" stroke="#f0a43a" stroke-opacity="0.55" stroke-width="1"/>
+        <rect x="52" y="34" width="44" height="10" rx="3" fill="#2a2a2d" stroke="${rgb}" stroke-width="1.8"/>
+        <rect x="90" y="32.5" width="7" height="13" rx="2" fill="#f0a43a"/>
+        <circle cx="46" cy="39" r="13" fill="#1b1b1d" stroke="${rgb}" stroke-width="2.2"/>
+        <circle cx="46" cy="39" r="5" fill="#f0a43a"/>
       </svg>
     `;
   }
@@ -368,12 +412,12 @@
 
     const eyebrow = $('loadingRoundEyebrow');
     if (eyebrow) {
-      eyebrow.textContent = `ROUND ${rNo} / ${maxR} · ${isOt ? 'OVERTIME LOADING' : 'BATTLE LOADING'}`;
+      eyebrow.textContent = isOt ? '加时赛载入中' : '对局载入中';
     }
     const titleEl = $('loadingRoundTitle');
     if (titleEl) {
       titleEl.textContent = isOt
-        ? `第 ${rNo} 轮 · 第 ${gNo}/${totG} 局 ⚡ 骤死加时推演`
+        ? `第 ${rNo} 轮 · 第 ${gNo}/${totG} 局 骤死加时推演`
         : `第 ${rNo} 轮 · 第 ${gNo}/${totG} 局`;
     }
     const metaEl = $('loadingMetaLine');
@@ -395,7 +439,7 @@
           const stRow = standingMap.get(s.seatId);
           const rankHtml = stRow ? `<span>总榜 #${stRow.overallRank} · ${stRow.totalScore}分</span>` : '';
           const bio = s.iterationNote || (s.currentVersion === 0 ? '初版出战代码已通过 3 秒迷宫体检' : `第 ${s.currentVersion} 轮进化版本就绪`);
-          const speedTxt = s.preflight?.avgMs != null ? `⚡ ${s.preflight.avgMs} ms/帧` : '已通过沙盒预检';
+          const speedTxt = s.preflight?.avgMs != null ? `${s.preflight.avgMs} ms/帧` : '已通过沙盒预检';
           return `
             <div class="load-hero-card ${isMe ? 'me' : ''}" style="--seat-color:${pal.rgb};--seat-glow:${pal.glow}">
               <div class="load-card-top">
@@ -538,15 +582,15 @@
         banner.textContent = d.timedOut
           ? `第 ${d.gameNo} 局到达时限（判平局·存活顺位分减半）`
           : winPlayer
-            ? `${d.overtime ? '⚡ 加时决胜者' : `第 ${d.gameNo} 局胜者`}：${winPlayer.tankName}（+${winRow.score} 分）`
+            ? `${d.overtime ? '加时决胜者' : `第 ${d.gameNo} 局胜者`}：${winPlayer.tankName}（+${winRow.score} 分）`
             : `第 ${d.gameNo} 局同归于尽平局`;
         banner.classList.remove('hidden');
       } else if (msg.type === 'round_complete') {
-        toast(`第 ${msg.completedRound} 轮（${state.room?.gamesPerRound || 10} 局）结束！已解锁专属战报诊断包，进入第 ${msg.nextRound} 轮迭代期。`);
+        toast(`第 ${msg.completedRound} 轮（${state.room?.gamesPerRound || 10} 局）结束，已解锁专属战报诊断包，进入第 ${msg.nextRound} 轮迭代期。`);
       } else if (msg.type === 'all_ready') {
-        toast(`第 ${msg.roundNo} 轮全员已就绪，房主可随时开战！`);
+        toast(`第 ${msg.roundNo} 轮全员已就绪，房主可随时开战`);
       } else if (msg.type === 'match_complete') {
-        toast(`全 4 轮（${(state.room?.gamesPerRound || 10) * 4} 局）完赛！已生成最终战绩榜并解锁源码进化审计。`);
+        toast(`全 4 轮（${(state.room?.gamesPerRound || 10) * 4} 局）完赛，已生成最终战绩榜并解锁源码进化审计。`);
       } else if (msg.type === 'error') {
         toast(msg.message, true);
       }
@@ -652,10 +696,10 @@
         `<span class="meta-pill">地形 ${effBoard.cols}×${effBoard.rows}</span>`,
       ];
       if (room.config.overtimeOn !== false) {
-        pills.push(`<span class="meta-pill ot">⚡ 加时 ${otMax}s</span>`);
+        pills.push(`<span class="meta-pill">平局加时 ${otMax}s</span>`);
       }
       if (!isLobby) {
-        pills.push(`<span class="meta-pill">🔒 仅限使用官方战报</span>`);
+        pills.push(`<span class="meta-pill">仅限使用官方战报</span>`);
       }
       metaPills.innerHTML = pills.join('');
     }
@@ -704,7 +748,7 @@
     const readyCount = occupiedSeatsAll.filter(s => s.ready).length;
     $('lobbyCounts').textContent = `已入座 ${room.occupiedCount}/${room.seatCapacity} · 已准备 ${readyCount}/${occupiedSeatsAll.length} · 观战 ${room.spectatorCount}`;
     if ($('btnLobbyTabSeats')) {
-      $('btnLobbyTabSeats').textContent = `👥 席位进度 (${readyCount}/${occupiedSeatsAll.length})`;
+      $('btnLobbyTabSeats').textContent = `席位进度 (${readyCount}/${occupiedSeatsAll.length})`;
     }
 
     // Seats grid
@@ -816,16 +860,16 @@
       });
 
       const cacheInfo = getRoundCacheInfo(room, lastR);
-      $('lobbyExportTitle').textContent = `第 ${lastR} 轮回放与导出（0 流量）`;
+      $('lobbyExportTitle').textContent = `第 ${lastR} 轮回放与导出`;
       $('lobbyRoundCacheStatus').textContent = `已缓存 ${cacheInfo.cachedGames.length}/${cacheInfo.totalGames} 局`;
       if ($('btnLobbyTabReplay')) {
-        $('btnLobbyTabReplay').textContent = `🎬 回放与导出 (${cacheInfo.cachedGames.length}/${cacheInfo.totalGames})`;
+        $('btnLobbyTabReplay').textContent = `回放与导出 (${cacheInfo.cachedGames.length}/${cacheInfo.totalGames})`;
       }
       if ($('btnExportLobbyReplayHtml')) {
-        $('btnExportLobbyReplayHtml').textContent = `🎬 下载第 ${lastR} 轮回放 (.html)`;
+        $('btnExportLobbyReplayHtml').textContent = `下载第 ${lastR} 轮回放 (.html)`;
       }
-      $('btnExportLobbyRoundJson').textContent = `📦 导出第 ${lastR} 轮帧数据 (.json)`;
-      $('btnExportLobbyRoundMd').textContent = `📄 文字战报 (.md)`;
+      $('btnExportLobbyRoundJson').textContent = `导出第 ${lastR} 轮帧数据 (.json)`;
+      $('btnExportLobbyRoundMd').textContent = `文字战报 (.md)`;
       renderReplayPickerInto($('replayPicker'), room);
     }
     applyLobbyTabVisibility(hasCompletedRounds);
@@ -869,40 +913,40 @@
     const tStr = Number(ev.t || 0).toFixed(1);
 
     if (ev.type === 'pickup') {
-      const wInfo = wMeta[ev.weapon] || { label: ev.weapon, color: '#38bdf8' };
-      const text = `🎁 ${nameOf(ev.seatId)} 拾取【${wInfo.label}】`;
+      const wInfo = wMeta[ev.weapon] || { label: ev.weapon, color: '#4aa8d8' };
+      const text = `${nameOf(ev.seatId)} 拾取【${wInfo.label}】`;
       return { t: ev.t, tStr, kind: 'pickup', css: 'feed-pickup', color: wInfo.color, text, highlight: `${nameOf(ev.seatId)} 夺得【${wInfo.label}】` };
     }
     if (ev.type === 'graze') {
-      const text = `⚡ ${nameOf(ev.seatId)} 极限擦弹 ${ev.minPx}px`;
-      return { t: ev.t, tStr, kind: 'graze', css: 'feed-graze', color: '#fbbf24', text, highlight: text };
+      const text = `${nameOf(ev.seatId)} 极限擦弹 ${ev.minPx}px`;
+      return { t: ev.t, tStr, kind: 'graze', css: 'feed-graze', color: '#f0a43a', text, highlight: text };
     }
     if (ev.type === 'clutch') {
       const s1 = nameOf(ev.survivors?.[0]), s2 = nameOf(ev.survivors?.[1]);
-      const text = `🔥 决胜残局 1v1：${s1} vs ${s2}`;
-      return { t: ev.t, tStr, kind: 'clutch', css: 'feed-clutch', color: '#f97316', text, highlight: text };
+      const text = `决胜残局 1v1：${s1} vs ${s2}`;
+      return { t: ev.t, tStr, kind: 'clutch', css: 'feed-clutch', color: '#f08a3a', text, highlight: text };
     }
     if (ev.type === 'wallbreak') {
-      const text = `🧱 ${nameOf(ev.seatId)} 破墙开通新通道`;
-      return { t: ev.t, tStr, kind: 'wallbreak', css: 'feed-wallbreak', color: '#38bdf8', text, highlight: '' };
+      const text = `${nameOf(ev.seatId)} 破墙开通新通道`;
+      return { t: ev.t, tStr, kind: 'wallbreak', css: 'feed-wallbreak', color: '#4aa8d8', text, highlight: '' };
     }
     if (ev.type === 'overtime') {
-      const text = `⚡ 拖入平局！剩余 ${ev.survivors?.length || 2} 辆坦克进入 ${ev.cols}×${ev.rows} 高爆缩圈加时赛！`;
-      return { t: ev.t, tStr, kind: 'overtime', css: 'feed-overtime', color: '#f43f5e', text, highlight: text };
+      const text = `拖入平局，剩余 ${ev.survivors?.length || 2} 辆坦克进入 ${ev.cols}×${ev.rows} 高爆缩圈加时赛`;
+      return { t: ev.t, tStr, kind: 'overtime', css: 'feed-overtime', color: '#e5534b', text, highlight: text };
     }
 
     // Default: kill / suicide
     const vName = nameOf(ev.victim);
     const kName = ev.killer ? nameOf(ev.killer) : '';
     const text = ev.self
-      ? `💀 ${vName} ${ev.how || '意外自毁'}`
-      : `🎯 ${kName} 击败 ${vName}（${ev.how}）`;
+      ? `${vName} ${ev.how || '意外自毁'}`
+      : `${kName} 击败 ${vName}（${ev.how}）`;
     return {
       t: ev.t,
       tStr,
       kind: ev.self ? 'suicide' : 'kill',
       css: ev.self ? 'feed-suicide' : 'feed-kill',
-      color: ev.self ? '#f43f5e' : '#ec4899',
+      color: ev.self ? '#e5534b' : '#e0679a',
       text,
       highlight: text,
     };
@@ -1055,11 +1099,11 @@
       const keyPills = document.createElement('span');
       keyPills.className = 'key-pills';
       const keyLabels = [
-        ['▲', 'kp'],
-        ['▼', 'kp'],
-        ['◄', 'kp'],
-        ['►', 'kp'],
-        ['🔥', 'kp fire'],
+        ['↑', 'kp'],
+        ['↓', 'kp'],
+        ['←', 'kp'],
+        ['→', 'kp'],
+        ['F', 'kp fire'],
       ];
       const keyNodes = keyLabels.map(([lbl, cls]) => {
         const sp = document.createElement('span');
@@ -1079,7 +1123,7 @@
       const fill = document.createElement('div');
       fill.className = 'danger-fill';
       fill.style.width = '0%';
-      fill.style.background = '#34d399';
+      fill.style.background = '#5ed16a';
       track.appendChild(fill);
 
       div.append(row, actRow, track);
@@ -1123,21 +1167,21 @@
     if (!sum.tankName) {
       if (state.lastXRaySig !== 'idle') {
         state.lastXRaySig = 'idle';
-        bar.innerHTML = '<div class="xray-hud-left"><strong style="color:#d4af37">🔬 X-RAY 弹道透视已开启</strong><span class="muted">点击场上任意坦克可切换锁定目标</span></div>';
+        bar.innerHTML = '<div class="xray-hud-left"><strong>弹道透视已开启</strong><span class="muted">点击场上任意坦克可切换锁定目标</span></div>';
       }
       return;
     }
-    const clearStr = sum.minPx < 90 ? `${sum.minPx.toFixed(1)}px` : 'SAFE';
+    const clearStr = sum.minPx < 90 ? `${sum.minPx.toFixed(1)}px` : '安全';
     const clearCls = sum.minPx < 6 ? 'xray-clear-bad' : sum.minPx < 20 ? 'xray-clear-warn' : 'xray-clear-safe';
     const sig = `${sum.seatId}|${sum.pinned ? 1 : 0}|${sum.threatCount}|${clearStr}|${sum.maneuver}`;
     if (state.lastXRaySig === sig) return;
     state.lastXRaySig = sig;
     bar.innerHTML = `
       <div class="xray-hud-left">
-        <span style="color:#d4af37;font-family:monospace;font-weight:800">🔬 X-RAY //</span>
-        <i class="swatch" style="background:${sum.colorCss || '#fbbf24'}"></i>
+        <span class="xray-tag">弹道透视</span>
+        <i class="swatch" style="background:${sum.colorCss || '#e8f5a3'}"></i>
         <strong>${escapeHtml(sum.tankName)}</strong>
-        ${sum.pinned ? '<span class="badge model">PIN</span>' : ''}
+        ${sum.pinned ? '<span class="badge">已锁定</span>' : ''}
         <span class="muted">1.0s 透视 · 威胁弹 <strong>${sum.threatCount}</strong> 颗</span>
         <span class="${clearCls}">净距 ${clearStr}</span>
         <span>动作：<strong>${escapeHtml(sum.maneuver)}</strong></span>
@@ -1154,12 +1198,12 @@
     const clockEl = $('matchClock');
     if (ot && f.t >= ot.startSec) {
       const otElapsed = Math.max(0, f.t - ot.startSec).toFixed(1);
-      const otStr = `⚡ 加时 +${otElapsed}s / ${ot.maxSec}s`;
+      const otStr = `加时 +${otElapsed}s / ${ot.maxSec}s`;
       if (clockEl.textContent !== otStr) {
         clockEl.textContent = otStr;
         clockEl.classList.add('clock-overtime');
       }
-      const otSeedStr = `Seed #${h.seed} · ⚡ 加时 ${ot.cols}×${ot.rows}`;
+      const otSeedStr = `Seed #${h.seed} · 加时 ${ot.cols}×${ot.rows}`;
       if ($('matchSeed').textContent !== otSeedStr) $('matchSeed').textContent = otSeedStr;
     } else {
       const clockStr = `${f.t.toFixed(1)}s / ${h.maxGameSec}s`;
@@ -1198,13 +1242,13 @@
         node.lastWpn = wpnKey;
         if (wpnKey === 'DEAD') {
           node.wpnPill.textContent = '已阵亡';
-          node.wpnPill.style.borderColor = 'rgba(244,63,94,0.5)';
-          node.wpnPill.style.color = '#fda4af';
+          node.wpnPill.style.borderColor = 'rgba(229, 83, 75,0.5)';
+          node.wpnPill.style.color = '#f2938d';
         } else {
-          const wm = wMeta[wpnKey] || { label: wpnKey, color: '#94a3b8' };
+          const wm = wMeta[wpnKey] || { label: wpnKey, color: '#9a9a9e' };
           node.wpnPill.textContent = wm.label || wpnKey;
-          node.wpnPill.style.borderColor = wm.color || '#334155';
-          node.wpnPill.style.color = wm.color || '#cbd5e1';
+          node.wpnPill.style.borderColor = wm.color || '#3a3a3d';
+          node.wpnPill.style.color = wm.color || '#c9c9cd';
         }
       }
 
@@ -1238,12 +1282,12 @@
           }
           node.actText.textContent = decode(k);
         }
-        const dColor = danger >= 75 ? '#f43f5e' : danger >= 40 ? '#fbbf24' : '#34d399';
+        const dColor = danger >= 75 ? '#e5534b' : danger >= 40 ? '#f0a43a' : '#5ed16a';
         if (node.lastW !== danger) { node.lastW = danger; node.fill.style.width = `${danger}%`; }
         if (node.lastColor !== dColor) { node.lastColor = dColor; node.fill.style.background = dColor; }
       } else {
         const dEv = entry.deathEv;
-        const dTimeTxt = dEv ? `💀 阵亡 @ ${dEv.t.toFixed(1)}s` : '💀 已阵亡';
+        const dTimeTxt = dEv ? `阵亡 @ ${dEv.t.toFixed(1)}s` : '已阵亡';
         if (node.lastLeftHtml !== dTimeTxt) {
           node.lastLeftHtml = dTimeTxt;
           node.leftInfo.innerHTML = `<span class="kia-time">${escapeHtml(dTimeTxt)}</span>`;
@@ -1419,7 +1463,7 @@
         const col = seatRgbCss(state.liveHeader, ev[4]);
         window.ArenaRenderer?.spawnBurst(ev[2], ev[3], col, true);
       } else if (kind === 'pickup' && state.liveHeader) {
-        window.ArenaRenderer?.spawnBurst(ev[2], ev[3], '#38bdf8', false);
+        window.ArenaRenderer?.spawnBurst(ev[2], ev[3], '#4aa8d8', false);
       }
     }
 
@@ -1481,7 +1525,7 @@
     player.paused = false;
     player.lastRafMs = performance.now();
     const btnPP = $('btnReplayPlayPause');
-    if (btnPP && player.isReplay) btnPP.textContent = '⏸ 暂停';
+    if (btnPP && player.isReplay) btnPP.textContent = '暂停';
 
     const step = nowPerf => {
       if (!player.active || player.paused || !player.pack || !player.pack.frames.length) return;
@@ -1521,7 +1565,7 @@
       if (player.isReplay && floatIdx >= maxIdx) {
         player.active = false;
         player.rafId = null;
-        if (btnPP) btnPP.textContent = '▶ 重播';
+        if (btnPP) btnPP.textContent = '重播';
         return;
       }
       player.rafId = requestAnimationFrame(step);
@@ -1919,7 +1963,7 @@
             <td><strong>${escapeHtml(row.tankName)}</strong></td>
             <td>${escapeHtml(row.baseModel)}</td>
             <td>v${row.version}</td>
-            <td><strong style="color:#fbbf24">${row.totalScore}</strong></td>
+            <td><strong class="score-hi">${row.totalScore}</strong></td>
             ${roundCells}
             <td>${row.kills} / ${row.deaths} / ${row.suicides}</td>
             <td>${row.avgSurvivalSec}s (${Math.round(row.avgSurvivalRatio * 100)}%)</td>
@@ -1955,7 +1999,7 @@
         <td>${escapeHtml(r.nickname)}</td>
         <td><strong>${escapeHtml(r.tankName)}</strong></td>
         <td>${escapeHtml(r.baseModel)}</td>
-        <td><strong style="color:#fbbf24">${r.score}</strong></td>
+        <td><strong class="score-hi">${r.score}</strong></td>
         ${rObj.roundNo > 1 ? `<td>${formatDeltaBadge(r.delta) || '<span class="muted">-</span>'}</td>` : ''}
         <td>${r.kills} / ${r.deaths} / ${r.suicides}</td>
         <td>${r.avgSurvivalSec}s (${r.avgSurvivalRatio}%)</td>
@@ -1977,7 +2021,7 @@
         .map(s => `${escapeHtml(pName(s.seatId))}:${s.score}`)
         .join(' · ');
       const opHtml = cached
-        ? `<span class="replay-item-pair"><button type="button" class="btn-xs inline-play-btn" data-r="${rObj.roundNo}" data-g="${g.gameNo}">▶ 回放</button><button type="button" class="btn-xs inline-video-btn" data-r="${rObj.roundNo}" data-g="${g.gameNo}" title="录制下载本局高清视频">🎥 视频</button></span>`
+        ? `<span class="replay-item-pair"><button type="button" class="btn-xs inline-play-btn" data-r="${rObj.roundNo}" data-g="${g.gameNo}">回放</button><button type="button" class="btn-xs inline-video-btn" data-r="${rObj.roundNo}" data-g="${g.gameNo}" title="录制下载本局高清视频">录屏</button></span>`
         : '<span class="muted small">未缓存（0流量不补拉）</span>';
       return `
         <tr>
@@ -2112,7 +2156,7 @@
       player.paused = true;
       stopPlayerLoop();
       const btnPP = $('btnReplayPlayPause');
-      if (btnPP) btnPP.textContent = '▶ 继续';
+      if (btnPP) btnPP.textContent = '继续';
     }
 
     const modal = $('videoExportModal');
@@ -2175,13 +2219,13 @@
           const b = document.createElement('button');
           b.type = 'button';
           b.className = 'btn-xs';
-          b.textContent = `▶ R${r.roundNo}-G${g.gameNo} (${g.durationSec}s)`;
+          b.textContent = `R${r.roundNo}-G${g.gameNo} (${g.durationSec}s)`;
           b.title = '从本地缓存 60fps 回放（0 流量）';
           b.onclick = () => startReplay(r.roundNo, g.gameNo);
           const v = document.createElement('button');
           v.type = 'button';
           v.className = 'btn-xs';
-          v.textContent = '🎥';
+          v.textContent = '录屏';
           v.title = `在本地浏览器录制 R${r.roundNo}-G${g.gameNo} 高清视频并下载（0 流量）`;
           v.onclick = () => startGameVideoExport(pack);
           pair.append(b, v);
@@ -2287,7 +2331,7 @@
         <td><strong>${escapeHtml(row.tankName)}</strong></td>
         <td>${escapeHtml(row.baseModel)}</td>
         <td>v${row.version}</td>
-        <td><strong style="color:#fbbf24">${row.totalScore}</strong></td>
+        <td><strong class="score-hi">${row.totalScore}</strong></td>
         <td>${row.roundScores[1]} / ${row.roundScores[2]} / ${row.roundScores[3]} / ${row.roundScores[4]}</td>
         <td>${row.kills} / ${row.deaths} / ${row.suicides}</td>
         <td>${row.avgSurvivalSec}s (${Math.round(row.avgSurvivalRatio * 100)}%)</td>
@@ -2321,13 +2365,13 @@
     }
 
     const cacheInfo = getRoundCacheInfo(room, finalR);
-    $('resultsExportTitle').textContent = `终局数据导出（第 ${finalR} 轮完整数据 + 四轮总榜）与本地回放（100% 零流量）`;
+    $('resultsExportTitle').textContent = `终局数据导出与本地回放`;
     $('resultsRoundCacheStatus').textContent = `第 ${finalR} 轮已缓存 ${cacheInfo.cachedGames.length}/${cacheInfo.totalGames} 局录像`;
     if ($('btnExportFinalReplayHtml')) {
       const roundCnt = room.completedRounds?.length || finalR;
-      $('btnExportFinalReplayHtml').textContent = `🎬 一键下载全 ${roundCnt} 轮可播放回放 (.html)`;
+      $('btnExportFinalReplayHtml').textContent = `一键下载全 ${roundCnt} 轮可播放回放 (.html)`;
     }
-    $('btnExportFinalRoundJson').textContent = `📦 导出第 ${finalR} 轮完整数据与总榜 (.json)`;
+    $('btnExportFinalRoundJson').textContent = `导出第 ${finalR} 轮完整数据与总榜 (.json)`;
     renderReplayPickerInto($('resultsReplayPicker'), room);
   }
 
@@ -2387,7 +2431,7 @@
       clearSavedSession(data.code);
       connectWs(data.code, data.token);
       onRoomState(data.state);
-      toast(`房间 ${data.code} 创建成功！`);
+      toast(`房间 ${data.code} 创建成功`);
     } catch (err) {
       setFormError('createRoomError', err.message);
       toast(err.message, true);
@@ -2432,7 +2476,7 @@
   $('btnCopyInvite').onclick = () => {
     const url = `${location.origin}/?room=${state.code}`;
     copyText(`房间号：${state.code}\n直达链接：${url}`).then(
-      () => toast('已复制房间号与邀请链接！'),
+      () => toast('已复制房间号与邀请链接'),
       () => toast(`房间号：${state.code}`)
     );
   };
@@ -2613,8 +2657,8 @@
       if (report.ok) {
         box.className = 'preflight-box ok';
         const warn = report.warnings?.length ? `\n提示：${report.warnings.join('；')}` : '';
-        box.textContent = `体检通过！版本 v${report.version} (${report.diffStats?.label || ''})\n适配方式：${report.adapterType}\n平均耗时：${report.avgMs} ms/帧（峰值 ${report.maxMs} ms）· ${report.codeLines} 行${warn}`;
-        toast('代码通过 3 秒沙盒体检，可以点击准备！');
+        box.textContent = `体检通过，版本 v${report.version} (${report.diffStats?.label || ''})\n适配方式：${report.adapterType}\n平均耗时：${report.avgMs} ms/帧（峰值 ${report.maxMs} ms）· ${report.codeLines} 行${warn}`;
+        toast('代码通过 3 秒沙盒体检，可以点击准备');
       } else {
         box.className = 'preflight-box err';
         box.innerHTML = `<div><strong>体检未通过：</strong>${escapeHtml(report.error)}</div><button id="btnCopyErrFix" class="btn-xs" style="margin-top:8px">一键复制报错给 AI 修复</button>`;
@@ -2658,7 +2702,7 @@
         method: 'POST',
         body: JSON.stringify({ token: state.token, ...currentMeta() }),
       });
-      toast('已沿用上一版代码并设为准备！');
+      toast('已沿用上一版代码并设为准备');
     } catch (err) { toast(err.message, true); }
   };
 
@@ -2667,7 +2711,7 @@
       const r = state.room.currentRound - 1;
       const d = await api(`/api/rooms/${state.code}/diagnostic?token=${state.token}&round=${r}`);
       await copyText(d.markdown);
-      toast(`已复制第 ${r} 轮战报诊断与 AI 迭代 Prompt！`);
+      toast(`已复制第 ${r} 轮战报诊断与 AI 迭代 Prompt`);
     } catch (err) { toast(err.message, true); }
   };
 
@@ -2696,7 +2740,7 @@
         `# POST ${base}/api/rooms/${state.code}/preflight  JSON: { token: "${state.token}", code: "<JS源码>", tankName: "...", baseModel: "...", iterationNote: "..." }`,
       ].join('\n');
       await copyText(cmds);
-      toast('已复制 AI 专属拉取与预检命令！');
+      toast('已复制 AI 专属拉取与预检命令');
     } catch (err) { toast(err.message, true); }
   };
 
@@ -2726,18 +2770,21 @@
     const btn = $('btnToggleXRay');
     if (!btn) return;
     btn.classList.toggle('active', on);
-    btn.textContent = on ? '🔬 透视开' : '🔬 弹道透视';
+    btn.textContent = '弹道透视';
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
   function syncBannerButton() {
     const btn = $('btnToggleBanner');
     if (!btn) return;
     btn.classList.toggle('active', state.bannerEnabled);
-    btn.textContent = state.bannerEnabled ? '📢 播报条开' : '📢 播报条关';
+    btn.textContent = '播报条';
+    btn.setAttribute('aria-pressed', state.bannerEnabled ? 'true' : 'false');
   }
   function syncSoundButton() {
     const muted = window.ArenaAudio?.isMuted() || false;
     const btn = $('btnToggleSound');
-    btn.textContent = muted ? '🔇 静音' : '🔊 音效开';
+    btn.textContent = '音效';
+    btn.setAttribute('aria-pressed', muted ? 'false' : 'true');
     btn.classList.toggle('muted', muted);
   }
   syncXRayButton();
@@ -2764,21 +2811,21 @@
     syncSoundButton();
   };
 
-  let arenaResizeRaf = null;
+  // Re-fit the arena when the window or container changes size (also while paused / between frames)
+  let arenaResizeRaf = 0;
   function scheduleArenaResize() {
-    if (arenaResizeRaf != null) return;
+    if (arenaResizeRaf) return;
     arenaResizeRaf = requestAnimationFrame(() => {
-      arenaResizeRaf = null;
+      arenaResizeRaf = 0;
       if ($('viewMatch').classList.contains('hidden') || !state.liveHeader || !state.liveFrame) return;
       window.renderArenaCanvas($('arenaCanvas'), state.liveHeader, state.liveFrame, 0);
       renderXRayHudBar();
     });
   }
   window.addEventListener('resize', scheduleArenaResize);
-  if (typeof ResizeObserver !== 'undefined') {
+  if (typeof ResizeObserver !== 'undefined' && document.querySelector('.canvas-wrap')) {
     new ResizeObserver(scheduleArenaResize).observe(document.querySelector('.canvas-wrap'));
   }
-
   $('arenaCanvas').onclick = e => {
     if (!state.liveHeader || !state.liveFrame || !window.ArenaRenderer?.getXRay()) return;
     const pinned = window.ArenaRenderer.pinXRayAtCanvas($('arenaCanvas'), state.liveHeader, state.liveFrame, e.clientX, e.clientY);
@@ -2814,7 +2861,7 @@
       player.anchorFrame = curIdx;
       player.paused = true;
       stopPlayerLoop();
-      $('btnReplayPlayPause').textContent = '▶ 继续';
+      $('btnReplayPlayPause').textContent = '继续';
     }
   };
 
@@ -2822,7 +2869,7 @@
     if (!state.replayMode || !player.pack) return;
     player.paused = true;
     stopPlayerLoop();
-    $('btnReplayPlayPause').textContent = '▶ 继续';
+    $('btnReplayPlayPause').textContent = '继续';
     seekReplayToFrame(Number(e.target.value));
   };
 
@@ -2933,7 +2980,7 @@
           div.appendChild(tabs);
           const locked = document.createElement('div');
           locked.className = 'audit-locked';
-          locked.textContent = '🔒 该选手入场前未勾选「同意赛后公开源码」，源码按约定严格保密，服务端未下发源码内容。';
+          locked.textContent = '该选手入场前未勾选「同意赛后公开源码」，源码按约定严格保密，服务端未下发源码内容。';
           div.appendChild(locked);
           box.appendChild(div);
           continue;
@@ -3013,7 +3060,7 @@
     try {
       if (!state.currentDocMarkdown) return;
       await copyText(state.currentDocMarkdown);
-      toast('已复制当前文档全文！');
+      toast('已复制当前文档全文');
     } catch (err) { toast(err.message, true); }
   };
   $('btnCloseDoc').onclick = () => $('docModal').classList.add('hidden');
@@ -3030,7 +3077,7 @@
     recordLoading: false,
     pollTimer: null,
     pollingJobId: '',
-    authMode: 'register',
+    authMode: 'recover',
     target: null,
     fileCode: '',
     fileName: '',
@@ -3179,7 +3226,7 @@
     const wins = entry.defenseWins || 0;
     const losses = entry.defenseLosses || 0;
     const toggle = count ? `<button type="button" class="btn-def-toggle" data-def-toggle="${id}" aria-expanded="${expanded}">
-      <span>🛡 ${wins}胜 ${losses}败 <span aria-hidden="true">${expanded ? '▴' : '▾'}</span></span>
+      <span>${wins}胜 ${losses}败 <span aria-hidden="true">${expanded ? '▴' : '▾'}</span></span>
       ${latest ? `<span class="def-latest">最近 vs ${escapeHtml(latest.challengerNickname)} · ${latest.defended ? '胜' : '败'}</span>` : ''}
     </button>` : '<span class="muted small">暂无被挑战</span>';
     return `<tr class="${rowClass}">
@@ -3194,7 +3241,7 @@
       <td class="ladder-action">${action}</td>
     </tr>${expanded ? `
       <tr class="ladder-def-detail-row"><td colspan="6">
-        <div class="ladder-def-title">🛡 ${nickname} 的被挑战记录（共 ${count} 场，守擂 ${wins} 胜 ${losses} 败）</div>
+        <div class="ladder-def-title">${nickname} 的被挑战记录（共 ${count} 场，守擂 ${wins} 胜 ${losses} 败）</div>
         ${renderDefenseHistory(history)}
       </td></tr>` : ''}`;
   }
@@ -3218,6 +3265,9 @@
       }
       const medal = s.rank <= 3 ? ` r${s.rank}` : '';
       rows.push(renderLadderRow(s, s.playerId, isMe ? 'me-row' : '', `<span class="rank-medal${medal}">#${s.rank}</span>`, btn));
+    }
+    if (!rows.length) {
+      rows.push(`<tr><td colspan="6" class="ladder-empty">榜单虚位以待 · 第一个击败守门员 Fable v2 的人将登顶第 1 名</td></tr>`);
     }
     const gk = d.gatekeeper || {};
     const gkBtn = myRank
@@ -3391,9 +3441,9 @@
           $('ladderPasscode').value = '';
           $('ladderNickname').value = '';
           if (res.issuedPasscode) {
-            toast(`注册成功！找回口令：${res.issuedPasscode}（请妥善保存）`);
+            toast(`注册成功，找回口令：${res.issuedPasscode}（请妥善保存）`);
           } else {
-            toast(`注册成功，欢迎 ${res.me.nickname}！`);
+            toast(`注册成功，欢迎 ${res.me.nickname}`);
           }
         }
         closeLadderModal();
@@ -3415,7 +3465,7 @@
         }),
       });
       if (res.authToken) ladderSaveToken(res.authToken);
-      toast('代码体检通过，挑战开始！');
+      toast('代码体检通过，挑战开始');
       closeLadderModal();
       startLadderPolling(res.jobId, res.job);
       loadLadder();
@@ -3452,9 +3502,9 @@
           if (job.status === 'done') {
             const won = job.succeeded;
             let msg = `挑战结束 ${job.challengerWins} : ${job.defenderWins}`;
-            if (job.challengeType === 'gatekeeper') msg += won ? ' · 成功入榜！' : ' · 未能击败守门员';
+            if (job.challengeType === 'gatekeeper') msg += won ? ' · 成功入榜' : ' · 未能击败守门员';
             else if (job.challengeType === 'self_upgrade') msg += won ? ' · 守擂代码已更新' : ' · 新代码未胜出，保留原守擂代码';
-            else msg += won ? ` · 攻擂成功，升至第 ${job.rankAfter} 名！` : ' · 攻擂失败，名次不变';
+            else msg += won ? ` · 攻擂成功，升至第 ${job.rankAfter} 名` : ' · 攻擂失败，名次不变';
             toast(msg, !won);
             await loadLadder();
             loadLadderRecord(true);
@@ -3575,10 +3625,10 @@
           <td>第 ${g.gameNo} 局</td>
           <td class="muted">第 ${g.pairNo} 组${g.swapped ? ' · 换边' : ''}</td>
           <td>${res}</td>
-          <td>${g.durationSec}s${g.overtime ? ' ⚡' : ''}</td>
+          <td>${g.durationSec}s${g.overtime ? ' · 加时' : ''}</td>
           <td class="ladder-game-actions">
-            <button type="button" class="btn-xs lr-play" data-g="${g.gameNo}">▶</button>
-            <button type="button" class="btn-xs lr-video" data-g="${g.gameNo}" title="本地录制视频">🎥</button>
+            <button type="button" class="btn-xs lr-play" data-g="${g.gameNo}">回放</button>
+            <button type="button" class="btn-xs lr-video" data-g="${g.gameNo}" title="本地录制视频">录屏</button>
           </td>
         </tr>`;
     }).join('');
@@ -3589,10 +3639,10 @@
         <div class="muted small">${when}</div>
       </div>
       <div class="archive-actions">
-        <button type="button" id="btnLrHtml" class="btn-primary btn-sm">🎬 下载全部回放 (.html)</button>
-        <button type="button" id="btnLrJson" class="btn-accent btn-sm">📦 帧数据 (.json)</button>
-        <button type="button" id="btnLrMd" class="btn-xs">📄 诊断报告 (.md)</button>
-        <button type="button" id="btnLrCopy" class="btn-xs">📋 复制 AI 迭代 Prompt</button>
+        <button type="button" id="btnLrHtml" class="btn-primary btn-sm">下载全部回放 (.html)</button>
+        <button type="button" id="btnLrJson" class="btn-accent btn-sm">帧数据 (.json)</button>
+        <button type="button" id="btnLrMd" class="btn-xs">诊断报告 (.md)</button>
+        <button type="button" id="btnLrCopy" class="btn-xs">复制 AI 迭代 Prompt</button>
       </div>
       <div class="table-wrap">
         <table class="score-table ladder-games-table"><tbody>${gameRows}</tbody></table>
@@ -3675,6 +3725,111 @@
   // Portal & ladder bindings
   $('btnPortalMulti').onclick = () => showView('viewEntry');
   $('btnPortalLadder').onclick = () => openLadderView();
+
+  // Portal: real top-3 from the ladder API; the block stays hidden when the board is empty or the call fails.
+  async function renderPortalLadderTop() {
+    const box = $('portalLadderTop');
+    if (!box) return;
+    try {
+      const data = await api('/api/ladder');
+      const top = (data.standings || []).slice(0, 3);
+      if (!top.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      box.innerHTML = `<span class="pt3-head"><span>榜单前 ${top.length}</span><span>胜 / 场</span></span>` + top.map(s => `
+        <span class="pt3-row">
+          <span class="rank-medal${s.rank <= 3 ? ` r${s.rank}` : ''}">${s.rank}</span>
+          <span class="pt3-name">${escapeHtml(s.nickname)}</span>
+          <span class="pt3-model">${escapeHtml(s.baseModel)}</span>
+          <span class="pt3-wl">${Number(s.wins) || 0}/${Number(s.totalMatches) || 0}</span>
+        </span>`).join('');
+      box.classList.remove('hidden');
+    } catch (_) {
+      box.classList.add('hidden');
+    }
+  }
+  renderPortalLadderTop();
+
+  // ── Portal motion (ANIMATION.md 1, 5, 6; 2–4 and 7 are CSS) ──
+  // The SMIL animations in the portal map (selected tank on #pmRoute, route reveal) run on a clock we drive
+  // ourselves: the SVG timeline is paused and advanced per frame, so hovering can speed the tank up smoothly,
+  // and the map stops when the tab is hidden, another view is up, or the user prefers reduced motion.
+  portalMotion = (() => {
+    const svg = document.querySelector('#btnPortalMulti .portal-map');
+    const card = $('btnPortalMulti');
+    const canDrive = !!(svg && typeof svg.pauseAnimations === 'function' && typeof svg.setCurrentTime === 'function');
+    const HOLD_T = 5.4;            // a moment inside the 1.2 s hold at the route end (keyTimes 0.8–1 of 6 s)
+    const wideHover = () => typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover) and (pointer: fine) and (min-width: 761px)').matches;
+    let t = 0, last = 0, speed = 1, raf = 0;
+    if (canDrive) svg.pauseAnimations();
+
+    const running = () => canDrive && !document.hidden && !prefersReducedMotion() && !$('viewPortal').classList.contains('hidden');
+    function frame(now) {
+      raf = 0;
+      if (!running()) { last = 0; return; }
+      const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      last = now;
+      t += dt * speed;
+      svg.setCurrentTime(t);
+      raf = requestAnimationFrame(frame);
+    }
+    function sync() {
+      document.body.classList.toggle('motion-paused', !!document.hidden);
+      if (!canDrive) return;
+      if (prefersReducedMotion()) { svg.setCurrentTime(HOLD_T); last = 0; return; }   // parked at the route end
+      if (running() && !raf) { last = 0; raf = requestAnimationFrame(frame); }
+    }
+    document.addEventListener('visibilitychange', sync);
+    if (typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      if (mq.addEventListener) mq.addEventListener('change', sync);
+    }
+    // 6 · hover: tank drives 1.5× and the map follows the pointer by a few px (desktop only)
+    if (card && svg) {
+      card.addEventListener('mouseenter', () => { if (wideHover() && !prefersReducedMotion()) speed = 1.5; });
+      card.addEventListener('mousemove', e => {
+        if (!wideHover() || prefersReducedMotion()) return;
+        const r = card.getBoundingClientRect();
+        const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+        const ny = ((e.clientY - r.top) / r.height) * 2 - 1;
+        svg.style.setProperty('--px', (nx * -5).toFixed(2) + 'px');
+        svg.style.setProperty('--py', (ny * -4).toFixed(2) + 'px');
+      });
+      card.addEventListener('mouseleave', () => {
+        speed = 1;
+        svg.style.setProperty('--px', '0px');
+        svg.style.setProperty('--py', '0px');
+      });
+    }
+    sync();
+    return { sync };
+  })();
+
+  // 5 · count-up for the portal figures (4 × 10, 120 s, 60 min, 10 局, 先胜 6): only the digits roll
+  function runPortalCountUp() {
+    const nodes = document.querySelectorAll('#viewPortal .pstat b');
+    const reduce = prefersReducedMotion();
+    nodes.forEach(el => {
+      if (!el.dataset.text) el.dataset.text = el.textContent;
+      const text = el.dataset.text;
+      if (reduce) { el.textContent = text; return; }
+      const parts = text.split(/(\d+)/);
+      const start = performance.now(), dur = 700;
+      const step = now => {
+        const k = Math.min(1, (now - start) / dur);
+        const e = 1 - Math.pow(1 - k, 3);
+        el.textContent = parts.map((p, i) => (i % 2 ? String(Math.round(Number(p) * e)) : p)).join('');
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+  if (!$('viewPortal').classList.contains('hidden')) runPortalCountUp();
+  document.querySelectorAll('.rail-btn[data-nav]').forEach(b => {
+    b.onclick = () => {
+      if (state.code) { toast('你正在房间中，请先点右上角「退出房间」再切换赛制', true); return; }
+      if (b.dataset.nav === 'viewLadder') openLadderView();
+      else showView(b.dataset.nav);
+    };
+  });
   document.querySelectorAll('.btn-back-portal').forEach(b => { b.onclick = () => showView('viewPortal'); });
   $('btnLadderRefresh').onclick = () => loadLadder();
   $('btnLadderSubmit').onclick = () => submitLadderModal();

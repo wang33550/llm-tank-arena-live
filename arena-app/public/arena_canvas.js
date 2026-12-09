@@ -18,16 +18,16 @@
   ];
 
   const WEAPON_META = {
-    Default:       { label: '标准炮',   short: '标准',   color: '#94a3b8' },
-    GatlingGun:    { label: '加特林',   short: '加特林', color: '#fbbf24' },
-    Tribullet:     { label: '三联散射', short: '三散',   color: '#38bdf8' },
-    FragBomb:      { label: '高爆破片', short: '破片',   color: '#fb7185' },
-    HomingMissile: { label: '追踪导弹', short: '追踪',   color: '#f97316' },
-    RCMissile:     { label: '遥控导弹', short: '遥控',   color: '#22d3ee' },
-    Mines:         { label: '战术地雷', short: '地雷',   color: '#a3e635' },
-    WallBreaker:   { label: '破墙钻头', short: '拆墙',   color: '#cbd5e1' },
-    DeathRay:      { label: '死亡射线', short: '死光',   color: '#e879f9' },
-    Laser:         { label: '激光瞄准', short: '激光',   color: '#f43f5e' },
+    Default:       { label: '标准炮',   short: '标准',   color: '#9a9a9e' },
+    GatlingGun:    { label: '加特林',   short: '加特林', color: '#f0a43a' },
+    Tribullet:     { label: '三联散射', short: '三散',   color: '#4aa8d8' },
+    FragBomb:      { label: '高爆破片', short: '破片',   color: '#ee7a73' },
+    HomingMissile: { label: '追踪导弹', short: '追踪',   color: '#f08a3a' },
+    RCMissile:     { label: '遥控导弹', short: '遥控',   color: '#6fd3e0' },
+    Mines:         { label: '战术地雷', short: '地雷',   color: '#8fd16a' },
+    WallBreaker:   { label: '破墙钻头', short: '拆墙',   color: '#c9c9cd' },
+    DeathRay:      { label: '死亡射线', short: '死光',   color: '#d07be8' },
+    Laser:         { label: '激光瞄准', short: '激光',   color: '#e5534b' },
   };
 
   const TANK_ANIMS = {
@@ -246,7 +246,7 @@
     return `rgb(${Math.min(255, Math.round(r * factor))},${Math.min(255, Math.round(g * factor))},${Math.min(255, Math.round(b * factor))})`;
   }
 
-  function spawnBurst(x, y, color = '#fbbf24', heavy = true) {
+  function spawnBurst(x, y, color = '#f0a43a', heavy = true) {
     if (!Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) return;
     if (vfx.scars.length < 30) vfx.scars.push({ x, y });
     vfx.rings.push({ x, y, r: 6, maxR: heavy ? 74 : 40, t: 0, life: heavy ? 0.6 : 0.35, color });
@@ -280,7 +280,7 @@
       const bKey = `${owner}:${kind}:${i}`;
       seen.add(bKey);
       const prev = vfx.prevBullets.get(bKey);
-      const col = owner ? seatColorCss(header, owner, 1.1) : '#fbbf24';
+      const col = owner ? seatColorCss(header, owner, 1.1) : '#f0a43a';
       if (prev && bounces > prev.bounces && Math.hypot(bx - prev.x, by - prev.y) < 35) {
         for (let k = 0; k < 6; k++) {
           const a = Math.random() * Math.PI * 2;
@@ -332,26 +332,47 @@
     c.closePath();
   }
 
+  // Size the canvas so the arena keeps its aspect ratio at any window size:
+  // fit the container width, cap the height to a share of the viewport, and set the CSS box
+  // explicitly (never width:100% + max-height, which squashes the picture non-uniformly).
   function ensureHiDpiCanvas(canvas, bw, bh) {
     if (canvas && (canvas._fixedSize || canvas.dataset?.fixedSize === '1')) return;
-    let cssW = canvas.clientWidth;
-    if (!(cssW > 40)) {
-      const parent = canvas.parentElement;
-      const style = parent && typeof window !== 'undefined' ? window.getComputedStyle?.(parent) : null;
-      const padding = (parseFloat(style?.paddingLeft) || 0) + (parseFloat(style?.paddingRight) || 0);
-      const parentW = (parent?.clientWidth || 0) - padding;
-      cssW = parentW > 40 ? parentW : 900;
+    const aspect = bw / Math.max(1, bh);
+    const padX = 56, padY = 56;
+    const hasWin = typeof window !== 'undefined';
+    const parent = canvas.parentElement;
+    let availW = canvas.clientWidth > 40 ? canvas.clientWidth : 900;
+    let parentH = 0;
+    if (parent && hasWin && typeof window.getComputedStyle === 'function') {
+      const cs = window.getComputedStyle(parent);
+      const inner = parent.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      if (inner > 40) availW = inner;
+      parentH = parent.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
     }
-    const padCss = cssW < 480 ? 14 : 28;
-    const idealCssH = Math.round(Math.max(80, cssW - padCss * 2) * Math.max(1, bh) / Math.max(1, bw) + padCss * 2);
-    const vhCap = typeof window !== 'undefined' && window.innerHeight > 0
-      ? Math.max(200, Math.floor(window.innerHeight * 0.76)) : idealCssH;
-    const cssH = Math.max(180, Math.min(idealCssH, vhCap));
-    if (canvas.style && canvas.style.height !== `${cssH}px`) canvas.style.height = `${cssH}px`;
-    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-    const targetW = Math.max(1, Math.round(cssW * dpr));
-    const targetH = Math.max(1, Math.round(cssH * dpr));
-    if (Math.abs(canvas.width - targetW) > 1 || Math.abs(canvas.height - targetH) > 1) {
+    const maxVh = Number(canvas.dataset?.maxVh) || 78;
+    // data-fit="parent": fill a fixed-height stage (practice page) instead of a share of the viewport
+    const maxH = canvas.dataset?.fit === 'parent' && parentH > 100
+      ? parentH
+      : (hasWin && window.innerHeight ? Math.max(200, window.innerHeight * maxVh / 100) : Infinity);
+    let cssW = Math.max(120, availW);
+    let cssH = (cssW - padX) / aspect + padY;
+    if (cssH > maxH) {
+      cssH = maxH;
+      cssW = Math.min(cssW, (cssH - padY) * aspect + padX);
+    }
+    cssW = Math.round(cssW);
+    cssH = Math.round(cssH);
+    if (canvas.style) {
+      const wPx = cssW + 'px', hPx = cssH + 'px';
+      if (canvas.style.width !== wPx) canvas.style.width = wPx;
+      if (canvas.style.height !== hPx) canvas.style.height = hPx;
+    }
+    const dpr = Math.min(2, (hasWin && window.devicePixelRatio) || 1);
+    // keep a sharp minimum backing size, scaled uniformly so the ratio never changes
+    const k = Math.max(dpr, 640 / cssW, 440 / cssH);
+    const targetW = Math.round(cssW * k);
+    const targetH = Math.round(cssH * k);
+    if (Math.abs(canvas.width - targetW) > 4 || Math.abs(canvas.height - targetH) > 4) {
       canvas.width = targetW;
       canvas.height = targetH;
     }
@@ -395,7 +416,7 @@
     oc.fill();
 
     // Crisp bright center pinpoint (leaves saturated owner ring unmistakable)
-    oc.fillStyle = isFrag ? '#fef3c7' : '#ffffff';
+    oc.fillStyle = isFrag ? '#f6dcb3' : '#ffffff';
     oc.beginPath();
     oc.arc(half, half, coreR * 0.48, 0, Math.PI * 2);
     oc.fill();
@@ -418,12 +439,12 @@
     const yStart = b.y0 + 1;
 
     const bgGrad = ctx.createLinearGradient(0, 0, cw, ch);
-    bgGrad.addColorStop(0, isOvertime ? '#0d060e' : (xrayOn ? '#030305' : '#050811'));
-    bgGrad.addColorStop(1, isOvertime ? '#180a16' : (xrayOn ? '#090806' : '#0c1324'));
+    bgGrad.addColorStop(0, isOvertime ? '#0d060e' : (xrayOn ? '#030305' : '#111112'));
+    bgGrad.addColorStop(1, isOvertime ? '#180a16' : (xrayOn ? '#090806' : '#19191b'));
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, cw, ch);
 
-    ctx.fillStyle = isOvertime ? 'rgba(244, 63, 94, 0.08)' : (xrayOn ? 'rgba(212, 175, 55, 0.06)' : 'rgba(212, 175, 55, 0.045)');
+    ctx.fillStyle = isOvertime ? 'rgba(229, 83, 75, 0.08)' : (xrayOn ? 'rgba(232, 245, 163, 0.06)' : 'rgba(255, 255, 255, 0.035)');
     for (let x = 24; x < cw; x += 48) {
       for (let y = 24; y < ch; y += 48) ctx.fillRect(x, y, 2, 2);
     }
@@ -432,13 +453,13 @@
     ctx.translate(ox, oy);
     ctx.scale(scale, scale);
 
-    ctx.fillStyle = isOvertime ? '#130914' : (xrayOn ? '#050507' : '#0b1222');
+    ctx.fillStyle = isOvertime ? '#130914' : (xrayOn ? '#050507' : '#1b1b1d');
     ctx.fillRect(b.x0, b.y0, bw, bh);
-    ctx.strokeStyle = isOvertime ? 'rgba(244, 63, 94, 0.80)' : (xrayOn ? 'rgba(212, 175, 55, 0.68)' : 'rgba(212, 175, 55, 0.45)');
+    ctx.strokeStyle = isOvertime ? 'rgba(229, 83, 75, 0.80)' : (xrayOn ? 'rgba(232, 245, 163, 0.68)' : 'rgba(255, 255, 255, 0.12)');
     ctx.lineWidth = isOvertime ? 2.6 : 2;
     ctx.strokeRect(b.x0 - 1, b.y0 - 1, bw + 2, bh + 2);
 
-    ctx.strokeStyle = isOvertime ? 'rgba(244, 63, 94, 0.14)' : (xrayOn ? 'rgba(212, 175, 55, 0.08)' : 'rgba(56, 189, 248, 0.08)');
+    ctx.strokeStyle = isOvertime ? 'rgba(229, 83, 75, 0.14)' : (xrayOn ? 'rgba(232, 245, 163, 0.08)' : 'rgba(255, 255, 255, 0.05)');
     ctx.lineWidth = 1;
     for (let i = 0; i <= cols; i++) {
       const gx = xStart + cell * i;
@@ -448,8 +469,8 @@
       const gy = yStart + cell * j;
       ctx.beginPath(); ctx.moveTo(b.x0, gy); ctx.lineTo(b.x1, gy); ctx.stroke();
     }
-    ctx.font = '600 8px monospace';
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.17)';
+    ctx.font = '600 8px "Inter", -apple-system, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.13)';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     for (let i = 0; i < cols; i++) {
@@ -460,24 +481,24 @@
 
     // Walls (baked once per maze/wallbreak into offscreen static cache)
     if (xrayOn) {
-      ctx.fillStyle = isOvertime ? '#fb7185' : '#d4af37';
+      ctx.fillStyle = isOvertime ? '#ee7a73' : '#e8f5a3';
       for (const w of walls) ctx.fillRect(w.x0, w.y0, w.x1 - w.x0, w.y1 - w.y0);
     } else {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
       for (const w of walls) {
         ctx.fillRect(w.x0 + 1, w.y0 + 2, w.x1 - w.x0, w.y1 - w.y0);
       }
-      ctx.fillStyle = isOvertime ? '#2a1626' : '#1e293b';
+      ctx.fillStyle = isOvertime ? '#2a1626' : '#3a3a3e';
       for (const w of walls) {
         ctx.fillRect(w.x0, w.y0, w.x1 - w.x0, w.y1 - w.y0);
       }
-      ctx.fillStyle = isOvertime ? '#fb7185' : '#475569';
+      ctx.fillStyle = isOvertime ? '#ee7a73' : '#5e5e64';
       for (const w of walls) {
         ctx.fillRect(w.x0, w.y0, w.x1 - w.x0, Math.min(1.2, w.y1 - w.y0));
       }
     }
 
-    ctx.strokeStyle = isOvertime ? '#fbbf24' : 'rgba(212, 175, 55, 0.75)';
+    ctx.strokeStyle = isOvertime ? '#f0a43a' : (xrayOn ? 'rgba(232, 245, 163, 0.75)' : 'rgba(232, 245, 163, 0.7)');
     ctx.lineWidth = 2.4;
     const bLen = 16;
     for (const [cx, cy, dx, dy] of [
@@ -584,7 +605,7 @@
 
     if (isFocused) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(212, 175, 55, 0.92)';
+      ctx.strokeStyle = 'rgba(232, 245, 163, 0.92)';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.arc(t.x, t.y, 23, 0, Math.PI * 2);
@@ -594,7 +615,7 @@
 
     if (t.danger >= 75) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(244, 63, 94, 0.92)';
+      ctx.strokeStyle = 'rgba(229, 83, 75, 0.92)';
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
@@ -618,7 +639,7 @@
     ctx.rotate(t.a * DEG);
 
     // Tracks
-    ctx.fillStyle = '#090e1a';
+    ctx.fillStyle = '#141415';
     ctx.strokeStyle = `rgba(${r},${g},${b},0.55)`;
     ctx.lineWidth = 0.95;
     roundRect(ctx, -12.4, -9.8, 23.9, 4.3, 1.6); ctx.fill(); ctx.stroke();
@@ -640,11 +661,11 @@
 
     // Weapon barrel
     const fx = weaponFx(t.weapon, t.frame);
-    ctx.fillStyle = '#e2e8f0';
+    ctx.fillStyle = '#e6e6e8';
     ctx.strokeStyle = dark;
     if (t.weapon === 'GatlingGun') {
       for (const y of [-2.2, 0, 2.2]) ctx.fillRect(2, y - 0.7, fx - 2, 1.4);
-      ctx.fillStyle = '#fbbf24';
+      ctx.fillStyle = '#f0a43a';
       ctx.fillRect(fx - 3.5, -3.2, 2, 6.4);
     } else if (t.weapon === 'Tribullet') {
       for (const a of [-10, 0, 10]) {
@@ -652,35 +673,35 @@
       }
     } else if (t.weapon === 'FragBomb') {
       ctx.fillRect(2, -2.6, fx - 5, 5.2);
-      ctx.fillStyle = '#fb7185';
+      ctx.fillStyle = '#ee7a73';
       ctx.beginPath(); ctx.arc(fx - 2.5, 0, 3.5, 0, Math.PI * 2); ctx.fill();
     } else if (t.weapon === 'HomingMissile' || t.weapon === 'RCMissile') {
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = '#2a2a2d';
       ctx.fillRect(1, -3.5, 12, 7);
       if (!t.frame) {
-        ctx.fillStyle = t.weapon === 'RCMissile' ? '#22d3ee' : '#f97316';
+        ctx.fillStyle = t.weapon === 'RCMissile' ? '#6fd3e0' : '#f08a3a';
         ctx.beginPath(); ctx.moveTo(12, -2.5); ctx.lineTo(fx, 0); ctx.lineTo(12, 2.5); ctx.closePath(); ctx.fill();
       }
     } else if (t.weapon === 'DeathRay') {
       ctx.fillRect(2, -1.4, fx - 5, 2.8);
-      ctx.strokeStyle = '#e879f9';
+      ctx.strokeStyle = '#d07be8';
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(fx + 2.5, 0, 5.5, Math.PI * 0.68, Math.PI * 1.32); ctx.stroke();
     } else if (t.weapon === 'WallBreaker') {
       ctx.fillRect(2, -1.6, fx - 7, 3.2);
-      ctx.fillStyle = '#e2e8f0';
+      ctx.fillStyle = '#e6e6e8';
       ctx.beginPath(); ctx.moveTo(fx - 7, -3.8); ctx.lineTo(fx + 1, 0); ctx.lineTo(fx - 7, 3.8); ctx.closePath(); ctx.fill();
     } else if (t.weapon === 'Mines') {
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = '#3a3a3d';
       ctx.beginPath(); ctx.arc(-7.2, 0, 3.2, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#f43f5e';
+      ctx.fillStyle = '#e5534b';
       ctx.beginPath(); ctx.arc(-7.2, 0, 1.2, 0, Math.PI * 2); ctx.fill();
     } else {
       ctx.fillRect(2, -1.6, fx - 2, 3.2);
     }
 
     // Turret cap
-    ctx.fillStyle = '#070b14';
+    ctx.fillStyle = '#111112';
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.arc(-1, 0, 5.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -692,11 +713,11 @@
     ctx.save();
     ctx.translate(t.x, t.y - 20);
     const tag = t.danger >= 75 ? `${name} · 危${t.danger}%` : name;
-    ctx.font = '700 9.5px "Segoe UI", "PingFang SC", sans-serif';
+    ctx.font = '650 9.5px "Inter", -apple-system, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
     const tw = ctx.measureText(tag).width;
     const pw = tw + 20, ph = 14;
-    ctx.fillStyle = 'rgba(6, 10, 20, 0.88)';
-    ctx.strokeStyle = t.danger >= 75 ? 'rgba(244, 63, 94, 0.9)' : `rgba(${r},${g},${b},0.85)`;
+    ctx.fillStyle = 'rgba(20, 20, 21, 0.88)';
+    ctx.strokeStyle = t.danger >= 75 ? 'rgba(229, 83, 75, 0.9)' : `rgba(${r},${g},${b},0.85)`;
     ctx.lineWidth = 1.1;
     roundRect(ctx, -pw / 2, -ph / 2, pw, ph, 4);
     ctx.fill();
@@ -704,7 +725,7 @@
     ctx.fillStyle = accent;
     roundRect(ctx, -pw / 2 + 3.5, -3.2, 6, 6.4, 1.5);
     ctx.fill();
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = '#f2f2f2';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(tag, -pw / 2 + 12.5, 0.5);
@@ -720,8 +741,7 @@
     const bh = b.y1 - b.y0;
     const cw = canvas.width;
     const ch = canvas.height;
-    const pad = canvas._fixedSize || canvas.dataset?.fixedSize === '1'
-      ? 28 : Math.max(14, Math.min(36, Math.round(Math.min(cw, ch) * 0.045)));
+    const pad = 28;
     const scale = Math.min((cw - pad * 2) / bw, (ch - pad * 2) / bh);
     const sx = vfx.shake ? (Math.random() - 0.5) * vfx.shake : 0;
     const sy = vfx.shake ? (Math.random() - 0.5) * vfx.shake : 0;
@@ -741,7 +761,7 @@
     const cachedStatic = getStaticLayerCanvas(cw, ch, baseOx, baseOy, scale, header, walls, wallVer, xrayOn, b, curCols, curRows, isOvertime);
     if (cachedStatic) {
       if (sx || sy) {
-        ctx.fillStyle = isOvertime ? '#0d060e' : (xrayOn ? '#030305' : '#050811');
+        ctx.fillStyle = isOvertime ? '#0d060e' : (xrayOn ? '#030305' : '#111112');
         ctx.fillRect(0, 0, cw, ch);
       }
       ctx.drawImage(cachedStatic, sx, sy);
@@ -757,14 +777,14 @@
     for (const sc of vfx.scars) {
       ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
       ctx.beginPath(); ctx.arc(sc.x, sc.y, 12, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+      ctx.fillStyle = 'rgba(27, 27, 29, 0.35)';
       ctx.beginPath(); ctx.arc(sc.x, sc.y, 18, 0, Math.PI * 2); ctx.fill();
     }
 
     // WallBreaker aiming beams
     for (const seg of frame?.wbLines || []) {
       if (!seg || seg.length < 4) continue;
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.88)';
+      ctx.strokeStyle = 'rgba(74, 168, 216, 0.88)';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(seg[0], seg[1]);
@@ -777,7 +797,7 @@
     // Powerups
     for (const p of frame?.powerups || []) {
       const [px, py, wpn] = p;
-      const wm = WEAPON_META[wpn] || { short: wpn, color: '#38bdf8' };
+      const wm = WEAPON_META[wpn] || { short: wpn, color: '#4aa8d8' };
       const pulse = 1 + 0.07 * Math.sin(tSec * 6);
       ctx.save();
       ctx.translate(px, py);
@@ -786,12 +806,12 @@
       ctx.fillStyle = wm.color;
       roundRect(ctx, -14, -14, 28, 28, 7); ctx.fill();
       ctx.globalAlpha = 1;
-      ctx.fillStyle = '#0f172a';
+      ctx.fillStyle = '#1b1b1d';
       ctx.strokeStyle = wm.color;
       ctx.lineWidth = 1.6;
       roundRect(ctx, -11, -11, 22, 22, 5); ctx.fill(); ctx.stroke();
       ctx.fillStyle = wm.color;
-      ctx.font = '700 7.5px "Segoe UI", "PingFang SC", sans-serif';
+      ctx.font = '650 7.5px "Inter", -apple-system, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText((wm.short || wm.label || wpn).slice(0, 2), 0, 0.5);
@@ -801,14 +821,14 @@
     // Mines
     for (const m of frame?.mines || []) {
       const [mx, my, armed, , owner] = m;
-      const col = owner ? seatColorCss(header, owner) : '#f43f5e';
+      const col = owner ? seatColorCss(header, owner) : '#e5534b';
       ctx.save();
       ctx.globalAlpha = armed ? 0.95 : 0.45;
-      ctx.fillStyle = '#1e293b';
-      ctx.strokeStyle = armed ? '#f43f5e' : col;
+      ctx.fillStyle = '#2a2a2d';
+      ctx.strokeStyle = armed ? '#e5534b' : col;
       ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.arc(mx, my, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = armed && Math.sin(tSec * 8) > 0 ? '#ff3b2f' : col;
+      ctx.fillStyle = armed && Math.sin(tSec * 8) > 0 ? '#e5534b' : col;
       ctx.beginPath(); ctx.arc(mx, my, 2.4, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
@@ -839,10 +859,10 @@
         if (isMedium) xrayThreatCount++;
         ctx.save();
         ctx.strokeStyle = isDanger
-          ? 'rgba(244, 63, 94, 0.86)'
+          ? 'rgba(229, 83, 75, 0.86)'
           : isMedium
             ? 'rgba(248, 250, 252, 0.65)'
-            : 'rgba(212, 175, 55, 0.32)';
+            : 'rgba(232, 245, 163, 0.32)';
         ctx.lineWidth = isDanger ? 1.5 : 1.0;
         ctx.setLineDash(isDanger ? [] : [4, 3]);
         ctx.beginPath();
@@ -853,7 +873,7 @@
         ctx.stroke();
         if (isMedium) {
           ctx.setLineDash([]);
-          ctx.strokeStyle = isDanger ? 'rgba(244, 63, 94, 0.65)' : 'rgba(248, 250, 252, 0.45)';
+          ctx.strokeStyle = isDanger ? 'rgba(229, 83, 75, 0.65)' : 'rgba(248, 250, 252, 0.45)';
           ctx.beginPath();
           ctx.arc(bx, by, 9.5, 0, Math.PI * 2);
           ctx.stroke();
@@ -862,7 +882,7 @@
       }
       if (xrayClosestBullet && focusTank) {
         ctx.save();
-        ctx.strokeStyle = '#fbbf24';
+        ctx.strokeStyle = '#f0a43a';
         ctx.lineWidth = 1;
         ctx.setLineDash([2.5, 2.5]);
         ctx.beginPath();
@@ -922,7 +942,7 @@
     // Missiles
     for (const ms of frame?.missiles || []) {
       const [mx, my, ma, mk, owner] = ms;
-      const col = mk === 2 && owner ? seatColorCss(header, owner, 1.1) : '#f97316';
+      const col = mk === 2 && owner ? seatColorCss(header, owner, 1.1) : '#f08a3a';
       ctx.save();
       ctx.translate(mx, my);
       ctx.rotate(ma * DEG);
@@ -978,7 +998,7 @@
     for (const db of frame?.debris || []) {
       const [dx, dy, prog] = db;
       ctx.save();
-      ctx.strokeStyle = `rgba(251, 191, 36, ${Math.max(0, 1 - prog)})`;
+      ctx.strokeStyle = `rgba(240, 164, 58, ${Math.max(0, 1 - prog)})`;
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(dx, dy, 8 + prog * 34, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
@@ -1011,6 +1031,17 @@
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     renderCyberScene(ctx, canvas, header, frame);
+  }
+
+  // Map a pointer position on the canvas to arena (world) coordinates, using the last render transform.
+  function clientToWorld(canvas, clientX, clientY) {
+    if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const cx = ((clientX - rect.left) / rect.width) * canvas.width;
+    const cy = ((clientY - rect.top) / rect.height) * canvas.height;
+    const sc = Math.max(0.01, lastTransform.scale);
+    return { x: (cx - lastTransform.ox) / sc, y: (cy - lastTransform.oy) / sc };
   }
 
   function setXRay(flag) {
@@ -1068,6 +1099,7 @@
     getXRay,
     getXRaySummary,
     pinXRayAtCanvas,
+    clientToWorld,
     decodeManeuver,
     WEAPON_META,
   };

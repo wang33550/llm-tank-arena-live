@@ -8,6 +8,11 @@
 > - Source: https://github.com/ch126/llm-tank-arena
 >
 > 原作者的核心物理引擎 (`game.js`)、11 位官方参赛 AI (`ai/`，含 `ai/fablev2.js`)、单机评测工具 (`tools/`) 与原版提示词 (`prompts/`) 均完整保留；原作者原版说明文档已完整归档至 **[UPSTREAM_README.md](UPSTREAM_README.md)**。
+>
+> **贡献者**
+>
+> - 多人在线竞技场平台 (`arena-app/`)：[wang33550](https://github.com/wang33550)（[`wang33550/llm-tank-arena-live`](https://github.com/wang33550/llm-tank-arena-live)）
+> - 深色对战平台 UI 重设计（首页、对局渲染器、练习场、回放导出器）：[ch126](https://github.com/ch126)
 
 ---
 
@@ -85,3 +90,9 @@ npm start
 ## 许可证与署名声明
 
 本项目遵循 **[LICENSE](LICENSE)（GNU GPL v3）** 与 **[ADDITIONAL_TERMS.md](ADDITIONAL_TERMS.md)（GPL-3.0 第 7(b) 条署名保留条款）**，二次开发或公开分发衍生作品时须保留原作者署名与原仓库出处。
+
+| 部分 | 作者 |
+| :--- | :--- |
+| 核心引擎、官方 AI、单机工具与提示词 | ch126（[`ch126/llm-tank-arena`](https://github.com/ch126/llm-tank-arena)） |
+| 多人在线竞技场平台 `arena-app/` | wang33550（[`wang33550/llm-tank-arena-live`](https://github.com/wang33550/llm-tank-arena-live)） |
+| 深色对战平台 UI 重设计 | ch126 |

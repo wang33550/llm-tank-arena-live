@@ -4,64 +4,317 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI 对抗竞技场 · 共创者实时比赛平台</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b111e'/%3E%3Crect x='14' y='20' width='36' height='24' rx='5' fill='%23fbbf24'/%3E%3Crect x='34' y='28' width='22' height='8' rx='3' fill='%2338bdf8'/%3E%3Ccircle cx='30' cy='32' r='7' fill='%23050811'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b111e'/%3E%3Crect x='14' y='20' width='36' height='24' rx='5' fill='%23e8f5a3'/%3E%3Crect x='34' y='28' width='22' height='8' rx='3' fill='%2338bdf8'/%3E%3Ccircle cx='30' cy='32' r='7' fill='%23050811'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-dot"></span>
-      <span class="brand-title">AI 对抗竞技场</span>
-      <span class="brand-sub">CO-CREATOR LIVE BENCHMARK</span>
-    </div>
-    <div id="roomHeaderInfo" class="room-pill hidden">
-      <span>房间号 <strong id="hdrRoomCode">------</strong></span>
-      <button id="btnCopyInvite" class="btn-xs" title="复制邀请链接">复制链接</button>
-      <span id="hdrPhaseBadge" class="phase-tag">备战中</span>
-    </div>
-    <nav class="doc-nav">
-      <a class="btn-doc btn-practice" href="/practice" target="_blank" rel="noopener noreferrer">🎯 练习场</a>
-      <button class="btn-doc" data-doc="starter-prompt">官方初始提示词</button>
-      <button class="btn-doc" data-doc="rules">赛程与规则</button>
-      <button class="btn-doc" data-doc="code-spec">AI 代码规范</button>
-      <button class="btn-doc" data-doc="guide">参赛指导手册</button>
-      <a class="btn-doc btn-github" href="https://github.com/wang33550/llm-tank-arena-live" target="_blank" rel="noopener noreferrer" title="开源项目仓库（GPL-3.0）"><svg class="gh-ico" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>GitHub</a>
-      <button id="btnLeaveRoom" class="btn-xs danger hidden">退出房间</button>
+  <svg class="icon-sprite" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-home" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></symbol>
+      <symbol id="i-arena" viewBox="0 0 24 24"><path d="M4 7h4v4H4zM16 13h4v4h-4zM10 4v6M14 14v6M8 9h8M8 15h8"/><circle cx="12" cy="12" r="1.6"/></symbol>
+      <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4"/></symbol>
+      <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+      <symbol id="i-prompt" viewBox="0 0 24 24"><path d="M5 5h14v10H9l-4 4V5z"/><path d="M9 9h6M9 12h4"/></symbol>
+      <symbol id="i-rules" viewBox="0 0 24 24"><path d="M6 3.5h9l3 3V20.5H6z"/><path d="M9 10h6M9 13.5h6M9 17h4"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></symbol>
+      <symbol id="i-guide" viewBox="0 0 24 24"><path d="M4 5.5c3-1 5.5-.5 8 1.5 2.5-2 5-2.5 8-1.5V19c-3-1-5.5-.5-8 1.5-2.5-2-5-2.5-8-1.5z"/><path d="M12 7v13"/></symbol>
+      <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+      <symbol id="i-exit" viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></symbol>
+      <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M10 9.5v5l4.5-2.5z"/></symbol>
+      <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+      <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4"/></symbol>
+      <symbol id="i-clip" viewBox="0 0 24 24"><rect x="6" y="4.5" width="12" height="16" rx="2.5"/><path d="M9.5 3.5h5v3h-5z"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></symbol>
+      <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 6l8 6-8 6zM15 6l4 6-4 6"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="app-shell">
+  <aside class="rail" aria-label="主导航">
+    <a class="rail-logo" href="/" aria-label="AI 对抗竞技场首页">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="12" cy="16" r="9" fill="currentColor"/><circle cx="12" cy="16" r="3.4" fill="#161617"/><rect x="17" y="13.5" width="13" height="5" rx="2.5" fill="currentColor"/></svg>
+    </a>
+    <span class="rail-sep" aria-hidden="true"></span>
+    <nav class="rail-nav">
+      <button type="button" class="rail-btn active" data-nav="viewPortal" data-tip="首页" aria-label="首页"><svg class="ico"><use href="#i-home"/></svg></button>
+      <button type="button" class="rail-btn" data-nav="viewEntry" data-tip="多人混战赛" aria-label="多人混战赛"><svg class="ico"><use href="#i-arena"/></svg></button>
+      <button type="button" class="rail-btn" data-nav="viewLadder" data-tip="天梯赛" aria-label="天梯赛"><svg class="ico"><use href="#i-trophy"/></svg></button>
+      <a class="rail-btn" href="/practice" target="_blank" rel="noopener noreferrer" data-tip="练习场（新标签页）" aria-label="练习场"><svg class="ico"><use href="#i-target"/></svg></a>
     </nav>
+    <div class="rail-foot">
+      <a class="rail-btn" href="https://github.com/wang33550/llm-tank-arena-live" target="_blank" rel="noopener noreferrer" data-tip="开源仓库 GPL-3.0" aria-label="GitHub 开源仓库"><svg class="ico"><use href="#i-github"/></svg></a>
+    </div>
+  </aside>
+
+  <div class="app-main">
+  <header class="topbar">
+    <nav class="doc-nav" aria-label="规范文档">
+      <button type="button" class="btn-doc" data-doc="starter-prompt"><svg class="ico"><use href="#i-prompt"/></svg>初始提示词</button>
+      <button type="button" class="btn-doc" data-doc="rules"><svg class="ico"><use href="#i-rules"/></svg>赛程与规则</button>
+      <button type="button" class="btn-doc" data-doc="code-spec"><svg class="ico"><use href="#i-code"/></svg>AI 代码规范</button>
+      <button type="button" class="btn-doc" data-doc="guide"><svg class="ico"><use href="#i-guide"/></svg>参赛手册</button>
+    </nav>
+    <div class="topbar-right">
+      <div id="roomHeaderInfo" class="room-pill hidden">
+        <span class="room-code"><span class="chip-label">房间号</span><strong id="hdrRoomCode">------</strong></span>
+        <button type="button" id="btnCopyInvite" class="icon-btn" title="复制邀请链接" aria-label="复制邀请链接"><svg class="ico"><use href="#i-copy"/></svg></button>
+        <span id="hdrPhaseBadge" class="phase-tag">备战中</span>
+      </div>
+      <button type="button" id="btnLeaveRoom" class="btn-xs danger hidden"><svg class="ico"><use href="#i-exit"/></svg>退出房间</button>
+    </div>
   </header>
 
-  <main class="container">
+  <main class="container" id="main">
     <!-- VIEW 0: PORTAL (dual entry) -->
     <section id="viewPortal" class="view">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">AI 对抗竞技场</h1>
+          <p class="page-sub">共创者实时比赛平台 · 上传单文件 JS 坦克 AI，在隔离沙盒中实时对战</p>
+        </div>
+      </div>
       <div class="portal-grid">
         <button type="button" id="btnPortalMulti" class="portal-card portal-multi">
-          <span class="portal-icon">⚔️</span>
-          <span class="portal-title">多人混战赛</span>
+          <svg class="portal-map" viewBox="0 0 800 420" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+          <g class="pm-blocks">
+          <rect x="7" y="7" width="62" height="32" rx="2"/>
+          <rect x="7" y="53" width="32" height="32" rx="2"/>
+          <rect x="43" y="53" width="26" height="32" rx="2"/>
+          <rect x="7" y="145" width="62" height="23" rx="2"/>
+          <rect x="7" y="172" width="62" height="29" rx="2"/>
+          <rect x="7" y="215" width="62" height="44" rx="2"/>
+          <rect x="7" y="273" width="31" height="32" rx="2"/>
+          <rect x="42" y="273" width="27" height="32" rx="2"/>
+          <rect x="7" y="319" width="36" height="56" rx="2"/>
+          <rect x="47" y="319" width="22" height="56" rx="2"/>
+          <rect x="7" y="389" width="62" height="32" rx="2"/>
+          <rect x="83" y="7" width="29" height="32" rx="2"/>
+          <rect x="116" y="7" width="17" height="32" rx="2"/>
+          <rect x="83" y="53" width="50" height="32" rx="2"/>
+          <rect x="83" y="99" width="16" height="32" rx="2"/>
+          <rect x="103" y="99" width="30" height="32" rx="2"/>
+          <rect x="83" y="145" width="19" height="56" rx="2"/>
+          <rect x="106" y="145" width="27" height="56" rx="2"/>
+          <rect x="83" y="215" width="22" height="44" rx="2"/>
+          <rect x="109" y="215" width="24" height="44" rx="2"/>
+          <rect x="83" y="273" width="23" height="32" rx="2"/>
+          <rect x="110" y="273" width="23" height="32" rx="2"/>
+          <rect x="83" y="319" width="33" height="56" rx="2"/>
+          <rect x="120" y="319" width="13" height="56" rx="2"/>
+          <rect x="83" y="389" width="50" height="32" rx="2"/>
+          <rect x="147" y="53" width="74" height="32" rx="2"/>
+          <rect x="147" y="99" width="28" height="32" rx="2"/>
+          <rect x="179" y="99" width="42" height="32" rx="2"/>
+          <rect x="147" y="145" width="74" height="13" rx="2"/>
+          <rect x="147" y="162" width="74" height="39" rx="2"/>
+          <rect x="147" y="215" width="74" height="25" rx="2"/>
+          <rect x="147" y="244" width="74" height="15" rx="2"/>
+          <rect x="147" y="273" width="74" height="32" rx="2"/>
+          <rect x="147" y="319" width="45" height="56" rx="2"/>
+          <rect x="196" y="319" width="25" height="56" rx="2"/>
+          <rect x="147" y="389" width="55" height="32" rx="2"/>
+          <rect x="206" y="389" width="15" height="32" rx="2"/>
+          <rect x="235" y="7" width="38" height="32" rx="2"/>
+          <rect x="235" y="53" width="38" height="32" rx="2"/>
+          <rect x="235" y="99" width="38" height="32" rx="2"/>
+          <rect x="235" y="145" width="38" height="15" rx="2"/>
+          <rect x="235" y="164" width="38" height="37" rx="2"/>
+          <rect x="235" y="215" width="38" height="19" rx="2"/>
+          <rect x="235" y="238" width="38" height="21" rx="2"/>
+          <rect x="235" y="273" width="38" height="32" rx="2"/>
+          <rect x="235" y="319" width="38" height="17" rx="2"/>
+          <rect x="235" y="340" width="38" height="35" rx="2"/>
+          <rect x="235" y="389" width="38" height="32" rx="2"/>
+          <rect x="287" y="7" width="38" height="32" rx="2"/>
+          <rect x="287" y="53" width="38" height="32" rx="2"/>
+          <rect x="287" y="99" width="38" height="32" rx="2"/>
+          <rect x="287" y="145" width="38" height="14" rx="2"/>
+          <rect x="287" y="163" width="38" height="38" rx="2"/>
+          <rect x="287" y="215" width="38" height="44" rx="2"/>
+          <rect x="287" y="273" width="38" height="32" rx="2"/>
+          <rect x="287" y="319" width="38" height="56" rx="2"/>
+          <rect x="287" y="389" width="38" height="32" rx="2"/>
+          <rect x="339" y="7" width="38" height="32" rx="2"/>
+          <rect x="339" y="53" width="38" height="32" rx="2"/>
+          <rect x="339" y="99" width="38" height="32" rx="2"/>
+          <rect x="339" y="145" width="38" height="28" rx="2"/>
+          <rect x="339" y="177" width="38" height="24" rx="2"/>
+          <rect x="339" y="215" width="38" height="44" rx="2"/>
+          <rect x="339" y="319" width="38" height="56" rx="2"/>
+          <rect x="339" y="389" width="38" height="32" rx="2"/>
+          <rect x="391" y="7" width="29" height="32" rx="2"/>
+          <rect x="424" y="7" width="29" height="32" rx="2"/>
+          <rect x="391" y="53" width="23" height="32" rx="2"/>
+          <rect x="418" y="53" width="35" height="32" rx="2"/>
+          <rect x="391" y="99" width="62" height="32" rx="2"/>
+          <rect x="391" y="145" width="36" height="56" rx="2"/>
+          <rect x="431" y="145" width="22" height="56" rx="2"/>
+          <rect x="391" y="215" width="44" height="44" rx="2"/>
+          <rect x="439" y="215" width="14" height="44" rx="2"/>
+          <rect x="391" y="273" width="62" height="32" rx="2"/>
+          <rect x="391" y="319" width="62" height="31" rx="2"/>
+          <rect x="391" y="354" width="62" height="21" rx="2"/>
+          <rect x="391" y="389" width="62" height="32" rx="2"/>
+          <rect x="467" y="7" width="38" height="32" rx="2"/>
+          <rect x="467" y="53" width="38" height="32" rx="2"/>
+          <rect x="467" y="99" width="38" height="32" rx="2"/>
+          <rect x="467" y="145" width="38" height="56" rx="2"/>
+          <rect x="467" y="215" width="38" height="18" rx="2"/>
+          <rect x="467" y="237" width="38" height="22" rx="2"/>
+          <rect x="467" y="273" width="38" height="32" rx="2"/>
+          <rect x="467" y="319" width="38" height="56" rx="2"/>
+          <rect x="467" y="389" width="38" height="32" rx="2"/>
+          <rect x="519" y="7" width="50" height="32" rx="2"/>
+          <rect x="519" y="53" width="50" height="32" rx="2"/>
+          <rect x="519" y="99" width="33" height="32" rx="2"/>
+          <rect x="556" y="99" width="13" height="32" rx="2"/>
+          <rect x="519" y="145" width="22" height="56" rx="2"/>
+          <rect x="545" y="145" width="24" height="56" rx="2"/>
+          <rect x="519" y="215" width="34" height="44" rx="2"/>
+          <rect x="557" y="215" width="12" height="44" rx="2"/>
+          <rect x="519" y="273" width="32" height="32" rx="2"/>
+          <rect x="555" y="273" width="14" height="32" rx="2"/>
+          <rect x="519" y="319" width="50" height="56" rx="2"/>
+          <rect x="519" y="389" width="28" height="32" rx="2"/>
+          <rect x="551" y="389" width="18" height="32" rx="2"/>
+          <rect x="583" y="7" width="38" height="32" rx="2"/>
+          <rect x="583" y="53" width="38" height="32" rx="2"/>
+          <rect x="583" y="99" width="38" height="32" rx="2"/>
+          <rect x="583" y="145" width="38" height="56" rx="2"/>
+          <rect x="583" y="215" width="38" height="44" rx="2"/>
+          <rect x="583" y="319" width="38" height="56" rx="2"/>
+          <rect x="583" y="389" width="38" height="32" rx="2"/>
+          <rect x="635" y="7" width="38" height="32" rx="2"/>
+          <rect x="635" y="53" width="38" height="32" rx="2"/>
+          <rect x="635" y="145" width="38" height="34" rx="2"/>
+          <rect x="635" y="183" width="38" height="18" rx="2"/>
+          <rect x="635" y="215" width="38" height="27" rx="2"/>
+          <rect x="635" y="246" width="38" height="13" rx="2"/>
+          <rect x="635" y="319" width="38" height="56" rx="2"/>
+          <rect x="635" y="389" width="38" height="32" rx="2"/>
+          <rect x="687" y="7" width="46" height="32" rx="2"/>
+          <rect x="737" y="7" width="24" height="32" rx="2"/>
+          <rect x="687" y="53" width="74" height="32" rx="2"/>
+          <rect x="687" y="99" width="50" height="32" rx="2"/>
+          <rect x="741" y="99" width="20" height="32" rx="2"/>
+          <rect x="687" y="145" width="19" height="56" rx="2"/>
+          <rect x="710" y="145" width="51" height="56" rx="2"/>
+          <rect x="687" y="215" width="74" height="44" rx="2"/>
+          <rect x="687" y="273" width="74" height="32" rx="2"/>
+          <rect x="687" y="319" width="40" height="56" rx="2"/>
+          <rect x="731" y="319" width="30" height="56" rx="2"/>
+          <rect x="687" y="389" width="43" height="32" rx="2"/>
+          <rect x="734" y="389" width="27" height="32" rx="2"/>
+          <rect x="775" y="7" width="35" height="32" rx="2"/>
+          <rect x="814" y="7" width="19" height="32" rx="2"/>
+          <rect x="775" y="53" width="18" height="32" rx="2"/>
+          <rect x="797" y="53" width="36" height="32" rx="2"/>
+          <rect x="775" y="145" width="13" height="56" rx="2"/>
+          <rect x="792" y="145" width="41" height="56" rx="2"/>
+          <rect x="775" y="215" width="22" height="44" rx="2"/>
+          <rect x="801" y="215" width="32" height="44" rx="2"/>
+          <rect x="775" y="273" width="58" height="32" rx="2"/>
+          <rect x="775" y="319" width="27" height="56" rx="2"/>
+          <rect x="806" y="319" width="27" height="56" rx="2"/>
+          <rect x="775" y="389" width="19" height="32" rx="2"/>
+          <rect x="798" y="389" width="35" height="32" rx="2"/>
+          </g>
+          <g class="pm-roads">
+          <path d="M76 0V420"/>
+          <path d="M140 0V420"/>
+          <path d="M228 0V420"/>
+          <path d="M280 0V420"/>
+          <path d="M332 0V420"/>
+          <path d="M384 0V420"/>
+          <path d="M460 0V420"/>
+          <path d="M512 0V420"/>
+          <path d="M576 0V420"/>
+          <path d="M628 0V420"/>
+          <path d="M680 0V420"/>
+          <path d="M768 0V420"/>
+          <path d="M0 46H800"/>
+          <path d="M0 92H800"/>
+          <path d="M0 138H800"/>
+          <path d="M0 208H800"/>
+          <path d="M0 266H800"/>
+          <path d="M0 312H800"/>
+          <path d="M0 382H800"/>
+          </g>
+          <path class="pm-route-faint" d="M628 92 L628 46 L680 46"/>
+          <path class="pm-route-base" d="M384 266 L384 138 L512 138 L512 92 L628 92"/>
+          <path id="pmRoute" class="pm-route" d="M384 266 L384 138 L512 138 L512 92 L628 92" pathLength="100" stroke-dasharray="100 101" stroke-dashoffset="100">
+            <animate attributeName="stroke-dashoffset" values="100;0;0" keyTimes="0;0.8;1" dur="6s" repeatCount="indefinite" calcMode="linear"/>
+          </path>
+          <g class="pm-patrol-wrap" transform="translate(460 266)"><g class="pm-patrol" style="--dx:0px;--dy:32px;--dur:9s;--delay:-3s"><g class="pm-tank" transform="rotate(90)"><rect x="-15" y="-11" width="30" height="22" rx="4"/><g class="pm-turret" style="--tdur:5s;--tdelay:-1s"><rect x="0" y="-3" width="20" height="6" rx="2.5"/><circle r="5.5"/></g></g></g></g>
+          <g class="pm-patrol-wrap" transform="translate(680 208)"><g class="pm-patrol" style="--dx:-36px;--dy:0px;--dur:13s;--delay:-7s"><g class="pm-tank" transform="rotate(180)"><rect x="-15" y="-11" width="30" height="22" rx="4"/><g class="pm-turret" style="--tdur:7s;--tdelay:-4s"><rect x="0" y="-3" width="20" height="6" rx="2.5"/><circle r="5.5"/></g></g></g></g>
+          <g class="pm-patrol-wrap" transform="translate(576 46)"><g class="pm-patrol" style="--dx:0px;--dy:-24px;--dur:11s;--delay:-1s"><g class="pm-tank" transform="rotate(-90)"><rect x="-15" y="-11" width="30" height="22" rx="4"/><g class="pm-turret" style="--tdur:6s;--tdelay:-2s"><rect x="0" y="-3" width="20" height="6" rx="2.5"/><circle r="5.5"/></g></g></g></g>
+          <g id="pmSel">
+            <animateMotion dur="6s" repeatCount="indefinite" rotate="auto" keyPoints="0;1;1" keyTimes="0;0.8;1" calcMode="linear"><mpath href="#pmRoute" xlink:href="#pmRoute"/></animateMotion>
+            <circle class="pm-halo" r="44"/><circle class="pm-halo-core" r="16"/>
+            <g class="pm-tank is-sel"><rect x="-15" y="-11" width="30" height="22" rx="4"/><rect x="0" y="-3" width="20" height="6" rx="2.5"/><circle r="5.5"/></g>
+          </g>
+          </svg>
+          <span class="portal-body">
+            <span class="portal-top">
+              <span class="portal-kicker"><svg class="ico"><use href="#i-arena"/></svg>房间赛</span>
+              <span class="badge ok">2–32 席</span>
+            </span>
+            <span class="portal-title">多人混战赛</span>
+            <span class="portal-desc">房主建房、选手入座，4 轮 × 10 局打完按总积分排名。每轮之间可以拿诊断包改代码再上场。</span>
+            <span class="portal-stats">
+              <span class="pstat"><b>4 × 10</b><small>轮 × 局</small></span>
+              <span class="pstat"><b>120 s</b><small>单局封顶</small></span>
+              <span class="pstat"><b>60 min</b><small>轮间迭代</small></span>
+            </span>
+            <span class="portal-cta">创建或加入房间<svg class="ico"><use href="#i-chev-r"/></svg></span>
+          </span>
         </button>
         <button type="button" id="btnPortalLadder" class="portal-card portal-ladder">
-          <span class="portal-icon">🏆</span>
-          <span class="portal-title">天梯赛</span>
+                    <span class="portal-body">
+            <span class="portal-top">
+              <span class="portal-kicker"><svg class="ico"><use href="#i-trophy"/></svg>天梯</span>
+              <span class="badge warn">长期榜单</span>
+            </span>
+            <span class="portal-title">天梯赛</span>
+            <span class="portal-desc">提交代码挑战榜上任意对手。先击败守门员 Fable v2 才能入榜。</span>
+            <span class="portal-stats">
+              <span class="pstat"><b>10 局</b><small>正反换边</small></span>
+              <span class="pstat"><b>先胜 6</b><small>提前结束</small></span>
+            </span>
+            <span class="portal-cta">查看榜单并挑战<svg class="ico"><use href="#i-chev-r"/></svg></span>
+          </span>
+          <span id="portalLadderTop" class="portal-top3 hidden"></span>
         </button>
       </div>
       <div class="practice-banner card">
         <div class="practice-banner-info">
-          <span class="practice-pill">🎯 100% 浏览器本地运行 · 0 服务器算力</span>
-          <h3>单机离线练习场 · 赛前自检与 11 位官方 AI 实战</h3>
+          <span class="practice-pill"><svg class="ico"><use href="#i-target"/></svg>浏览器本地运行，不占服务器算力</span>
+          <h3>单机离线练习场</h3>
           <p class="muted small">内置全部 11 位原作者 AI（含最新 <code>fablev2</code>）、4 份规范文档与 3 秒沙盒自检器，调试顺手后再进公网正式开战。</p>
         </div>
         <div class="practice-banner-actions">
-          <a class="btn-primary btn-sm" href="/practice" target="_blank" rel="noopener noreferrer">⚡ 在线打开练习场</a>
-          <a class="btn-accent btn-sm" href="/practice/download" download="tank_practice_offline.html">📥 下载单文件 (.html)</a>
+          <a class="btn-primary btn-sm" href="/practice" target="_blank" rel="noopener noreferrer"><svg class="ico"><use href="#i-bolt"/></svg>在线打开练习场</a>
+          <a class="btn-accent btn-sm" href="/practice/download" download="tank_practice_offline.html"><svg class="ico"><use href="#i-download"/></svg>下载单文件 (.html)</a>
         </div>
       </div>
     </section>
 
     <!-- VIEW 1: ENTRY (多人混战赛) -->
     <section id="viewEntry" class="view hidden">
-      <div class="view-back-row"><button type="button" class="btn-xs btn-back-portal">← 返回首页</button></div>
-      <div class="hero">
-        <h1>多人混战赛</h1>
-        <p>单文件纯 JS · 隔离算力沙盒 · 4 轮 × 10 局 · 120 秒单局封顶 · 最长 60 分钟轮间定向进化</p>
+      <nav class="crumbs" aria-label="面包屑"><button type="button" class="crumb btn-back-portal">首页</button><svg class="ico"><use href="#i-chev-r"/></svg><span aria-current="page">多人混战赛</span></nav>
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">多人混战赛</h1>
+          <p class="page-sub">单文件纯 JS · 隔离算力沙盒 · 4 轮 × 10 局 · 120 秒单局封顶 · 最长 60 分钟轮间定向进化</p>
+        </div>
       </div>
       <div class="entry-grid">
         <div class="card">
@@ -132,10 +385,10 @@
 
     <!-- VIEW 1b: LADDER (天梯赛) -->
     <section id="viewLadder" class="view hidden">
-      <div class="view-back-row"><button type="button" class="btn-xs btn-back-portal">← 返回首页</button></div>
-      <div class="ladder-head card">
+      <nav class="crumbs" aria-label="面包屑"><button type="button" class="crumb btn-back-portal">首页</button><svg class="ico"><use href="#i-chev-r"/></svg><span aria-current="page">天梯赛</span></nav>
+      <div class="ladder-head page-head">
         <div>
-          <h2 class="ladder-title">🏆 天梯赛</h2>
+          <h1 class="page-title ladder-title">天梯赛</h1>
           <div id="ladderRulePills" class="lobby-meta-pills"></div>
         </div>
         <div id="ladderIdentityBox" class="ladder-identity"></div>
@@ -145,7 +398,7 @@
         <div class="card ladder-board-card">
           <div class="section-head">
             <h3>天梯榜单</h3>
-            <button type="button" id="btnLadderRefresh" class="btn-xs">↻ 刷新</button>
+            <button type="button" id="btnLadderRefresh" class="icon-btn" title="刷新榜单" aria-label="刷新榜单"><svg class="ico"><use href="#i-refresh"/></svg></button>
           </div>
           <div class="table-wrap">
             <table class="score-table ladder-table">
@@ -187,7 +440,7 @@
           </div>
 
           <div id="ladderMyDefenseCard" class="card hidden">
-            <div class="section-head"><h3>🛡 我被挑战的记录</h3></div>
+            <div class="section-head"><h3>我被挑战的记录</h3></div>
             <div id="ladderMyDefenseBody"></div>
           </div>
         </div>
@@ -231,9 +484,9 @@
       <div class="lobby-grid">
         <div class="seats-col lobby-main-col">
           <div id="lobbyLeftTabs" class="lobby-left-tabs hidden">
-            <button type="button" class="lobby-tab-btn active" data-lobby-tab="standings">🏆 战绩与总榜</button>
-            <button type="button" id="btnLobbyTabSeats" class="lobby-tab-btn" data-lobby-tab="seats">👥 席位进度 (0/0)</button>
-            <button type="button" id="btnLobbyTabReplay" class="lobby-tab-btn" data-lobby-tab="replay">🎬 回放与导出</button>
+            <button type="button" class="lobby-tab-btn active" data-lobby-tab="standings">战绩与总榜</button>
+            <button type="button" id="btnLobbyTabSeats" class="lobby-tab-btn" data-lobby-tab="seats">席位进度 (0/0)</button>
+            <button type="button" id="btnLobbyTabReplay" class="lobby-tab-btn" data-lobby-tab="replay">回放与导出</button>
           </div>
 
           <div id="lobbyStandingsBox" class="card hidden">
@@ -246,9 +499,9 @@
 
           <div id="lobbySeatsPane">
             <div class="section-head">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <div class="head-inline">
                 <h3>参战席位总览</h3>
-                <span class="badge lock">🔒 轮间源码保密</span>
+                <span class="badge lock"><svg class="ico"><use href="#i-lock"/></svg>轮间源码保密</span>
               </div>
               <span id="lobbyCounts" class="muted small"></span>
             </div>
@@ -257,17 +510,17 @@
 
           <div id="prevRoundReplayBox" class="card hidden">
             <div class="section-head">
-              <h3 id="lobbyExportTitle">第 1 轮回放与导出（0 流量）</h3>
+              <h3 id="lobbyExportTitle">第 1 轮回放与导出</h3>
               <span id="lobbyRoundCacheStatus" class="badge">已缓存 0/10 局</span>
             </div>
             <div class="archive-actions">
-              <button id="btnExportLobbyReplayHtml" class="btn-primary btn-sm">🎬 下载可播放回放 (.html)</button>
-              <button id="btnExportLobbyRoundJson" class="btn-accent btn-sm">📦 导出帧数据 (.json)</button>
-              <button id="btnExportLobbyRoundMd" class="btn-xs">📄 文字战报 (.md)</button>
+              <button id="btnExportLobbyReplayHtml" class="btn-primary btn-sm"><svg class="ico"><use href="#i-film"/></svg>下载可播放回放 (.html)</button>
+              <button id="btnExportLobbyRoundJson" class="btn-accent btn-sm"><svg class="ico"><use href="#i-box"/></svg>导出帧数据 (.json)</button>
+              <button id="btnExportLobbyRoundMd" class="btn-xs"><svg class="ico"><use href="#i-doc"/></svg>文字战报 (.md)</button>
             </div>
             <p class="muted small archive-note"><code>.html</code> 双击离线观看且内置 <code>.mp4/.webm</code> 录屏，<code>.json</code> 供分析或视频工具链消费，均不含源码。</p>
             <div class="section-head" style="margin-top:12px">
-              <h4 style="margin:0;font-size:13px;color:#cbd5e1">单局即时回放与录屏（本机缓存）</h4>
+              <h4 class="sub-h">单局即时回放与录屏（本机缓存）</h4>
             </div>
             <div id="replayPicker" class="replay-groups"></div>
           </div>
@@ -285,21 +538,21 @@
           <div id="benchForm">
             <div id="diagnosticPanel" class="diag-box hidden">
               <div class="diag-head">
-                <span style="display:inline-flex;align-items:center;gap:6px"><span class="step-pill">STEP 1</span><strong>获取上轮诊断包</strong></span>
+                <span class="head-inline"><span class="step-pill">1</span><strong>获取上轮诊断包</strong></span>
                 <span id="diagRoundTag" class="muted small"></span>
               </div>
-              <p class="muted small" style="margin:4px 0 0">提炼阵亡原因、前 3 秒子弹切片与对手统计，直接喂给 AI 定向优化。</p>
+              <p class="muted small diag-desc">提炼阵亡原因、前 3 秒子弹切片与对手统计，直接喂给 AI 定向优化。</p>
               <div class="diag-btns">
-                <button id="btnCopyDiagPrompt" class="btn-accent btn-sm" style="width:100%">📋 一键复制 AI 迭代 Prompt</button>
+                <button id="btnCopyDiagPrompt" class="btn-accent btn-sm diag-main"><svg class="ico"><use href="#i-clip"/></svg>一键复制 AI 迭代 Prompt</button>
                 <button id="btnDownloadDiagMd" class="btn-xs">诊断 .md</button>
                 <button id="btnDownloadDiagJson" class="btn-xs">诊断 .json</button>
-                <button id="btnCopyCurlCmds" class="btn-xs">AI 自检命令</button>
+                <button id="btnCopyCurlCmds" class="btn-xs"><svg class="ico"><use href="#i-terminal"/></svg>AI 自检命令</button>
               </div>
             </div>
 
             <div id="benchStep2Head" class="bench-step-head hidden">
-              <span style="display:inline-flex;align-items:center;gap:6px"><span class="step-pill">STEP 2</span><strong>提交新版或沿用上版</strong></span>
-              <button type="button" id="btnCarryOver" class="btn-xs">⏭ 沿用上一版</button>
+              <span class="head-inline"><span class="step-pill">2</span><strong>提交新版或沿用上版</strong></span>
+              <button type="button" id="btnCarryOver" class="btn-xs"><svg class="ico"><use href="#i-skip"/></svg>沿用上一版</button>
             </div>
 
             <label>坦克命名
@@ -331,7 +584,7 @@
 
             <div id="dropZone" class="drop-zone">
               <label class="drop-zone-inner" for="fileCodeInput">
-                <div class="drop-icon">⬆</div>
+                <div class="drop-icon"><svg class="ico"><use href="#i-upload"/></svg></div>
                 <strong>点击选择或拖拽单文件 .js 算法</strong>
                 <span class="muted small">支持 TT.registerAI / module.exports / export / act · 自动 3 秒迷宫体检</span>
                 <span class="drop-trigger-pill">选择 .js 文件</span>
@@ -351,7 +604,7 @@
     <section id="viewMatch" class="view hidden">
       <div id="matchLoadingStage" class="loading-stage card hidden">
         <div class="loading-head">
-          <div id="loadingRoundEyebrow" class="loading-eyebrow">ROUND 1 / 4 · BATTLE LOADING</div>
+          <div id="loadingRoundEyebrow" class="loading-eyebrow">对局载入中</div>
           <h2 id="loadingRoundTitle" class="loading-title">第 1 轮 · 第 1/10 局</h2>
           <div id="loadingMetaLine" class="loading-meta">地形 9×9 · 隔离沙盒推演中</div>
         </div>
@@ -372,15 +625,16 @@
           <span id="matchSeed" class="muted">Seed #---- · 9×9</span>
         </div>
         <div id="hostPlaybackControls" class="playback-controls">
-          <button type="button" id="btnToggleXRay" class="btn-xs" title="显示未来 1.0s 子弹反弹透视线与最近弹距（点击坦克切换锁定）">🔬 弹道透视</button>
-          <button type="button" id="btnToggleBanner" class="btn-xs active" title="开关画布底部战术高光播报条">📢 播报条开</button>
-          <button type="button" id="btnToggleSound" class="btn-xs" title="开关合成音效">🔊 音效开</button>
-          <span style="width:1px;height:16px;background:#334155;margin:0 2px"></span>
-          <span class="muted small">播速：</span>
-          <button class="btn-xs speed-btn active" data-speed="1">1×</button>
-          <button class="btn-xs speed-btn" data-speed="2">2×</button>
-          <button class="btn-xs speed-btn" data-speed="4">4×</button>
-          <button type="button" id="btnExportReplayVideo" class="btn-accent btn-xs hidden" title="在本地浏览器直接录制 1280×720 带实时排行与音效的视频文件（0 服务器流量）">🎥 导出本局视频</button>
+          <button type="button" id="btnToggleXRay" class="btn-xs tgl" title="显示未来 1.0s 子弹反弹透视线与最近弹距（点击坦克切换锁定）">弹道透视</button>
+          <button type="button" id="btnToggleBanner" class="btn-xs tgl active" title="开关画布底部战术高光播报条">播报条</button>
+          <button type="button" id="btnToggleSound" class="btn-xs tgl" title="开关合成音效">音效</button>
+          <span class="vsep" aria-hidden="true"></span>
+          <div class="seg-mini" role="group" aria-label="播放速度">
+            <button type="button" class="btn-xs speed-btn active" data-speed="1">1×</button>
+            <button type="button" class="btn-xs speed-btn" data-speed="2">2×</button>
+            <button type="button" class="btn-xs speed-btn" data-speed="4">4×</button>
+          </div>
+          <button type="button" id="btnExportReplayVideo" class="btn-accent btn-xs hidden" title="在本地浏览器直接录制 1280×720 带实时排行与音效的视频文件（0 服务器流量）"><svg class="ico"><use href="#i-film"/></svg>导出本局视频</button>
           <button id="btnSkipGame" class="btn-xs danger hidden">跳至本局结算</button>
           <button id="btnExitReplay" class="btn-xs hidden">返回迭代大厅</button>
         </div>
@@ -391,26 +645,26 @@
           <div id="xrayHudBar" class="xray-hud-bar hidden"></div>
           <canvas id="arenaCanvas" width="900" height="760"></canvas>
           <div id="replayScrubBar" class="replay-scrub-bar hidden">
-            <button type="button" id="btnReplayPlayPause" class="btn-xs">⏸ 暂停</button>
-            <input id="replayScrubber" type="range" min="0" max="100" value="0" />
-            <span id="replayTimeInfo" class="muted small" style="font-family:monospace">0.0s / 0.0s</span>
+            <button type="button" id="btnReplayPlayPause" class="btn-xs">暂停</button>
+            <input id="replayScrubber" type="range" min="0" max="100" value="0" aria-label="回放进度" />
+            <span id="replayTimeInfo" class="muted small num">0.0s / 0.0s</span>
           </div>
           <div id="highlightToastBar" class="highlight-toast hidden"></div>
           <div id="gameOverlayBanner" class="overlay-banner hidden"></div>
         </div>
         <aside class="telemetry-col">
           <div class="card">
-            <div class="section-head" style="margin-bottom:8px">
-              <h3 style="margin:0">实时排行与动作遥测</h3>
-              <div class="seg-mini">
+            <div class="section-head">
+              <h3>实时排行与动作遥测</h3>
+              <div class="seg-mini" role="group" aria-label="排行方式">
                 <button type="button" id="btnSortTotal" class="btn-xs sort-btn active" data-sort="total">总分榜</button>
                 <button type="button" id="btnSortGame" class="btn-xs sort-btn" data-sort="game">本局榜</button>
               </div>
             </div>
             <div id="telemetryList" class="telemetry-list"></div>
           </div>
-          <div class="card" style="margin-top:12px">
-            <h3>实时战况播报</h3>
+          <div class="card">
+            <div class="section-head"><h3>实时战况播报</h3><span class="live-dot">直播</span></div>
             <div id="killFeedList" class="kill-feed"></div>
           </div>
         </aside>
@@ -448,7 +702,7 @@
         </div>
       </div>
 
-      <div id="resultsRoundBreakdownBox" class="card hidden" style="margin-top:16px">
+      <div id="resultsRoundBreakdownBox" class="card hidden stack-gap">
         <div class="section-head">
           <h3>各轮分轮战绩与逐局明细</h3>
           <div id="resultsRoundTabs" class="round-tabs"></div>
@@ -456,24 +710,24 @@
         <div id="resultsRoundBody"></div>
       </div>
 
-      <div id="resultsArchiveBox" class="card" style="margin-top:16px">
+      <div id="resultsArchiveBox" class="card stack-gap">
         <div class="section-head">
-          <h3 id="resultsExportTitle">终局数据导出（最后一轮完整数据 + 四轮总榜）与本地回放（100% 零流量）</h3>
+          <h3 id="resultsExportTitle">终局数据导出与本地回放</h3>
           <span id="resultsRoundCacheStatus" class="badge">本轮已缓存 0/10 局录像</span>
         </div>
         <div class="archive-actions">
-          <button id="btnExportFinalReplayHtml" class="btn-primary btn-sm">🎬 一键下载全 4 轮可播放回放 (.html)</button>
-          <button id="btnExportFinalRoundJson" class="btn-accent btn-sm">📦 导出第 4 轮完整数据与总榜 (.json)</button>
-          <button id="btnExportFinalRoundMd" class="btn-xs">📄 导出终局战报汇总 (.md)</button>
+          <button id="btnExportFinalReplayHtml" class="btn-primary btn-sm"><svg class="ico"><use href="#i-film"/></svg>一键下载全 4 轮可播放回放 (.html)</button>
+          <button id="btnExportFinalRoundJson" class="btn-accent btn-sm"><svg class="ico"><use href="#i-box"/></svg>导出第 4 轮完整数据与总榜 (.json)</button>
+          <button id="btnExportFinalRoundMd" class="btn-xs"><svg class="ico"><use href="#i-doc"/></svg>导出终局战报汇总 (.md)</button>
         </div>
         <p class="muted small archive-note"><code>.html</code> 双击即可离线观看全赛所有本机已缓存局（含各轮榜与 <code>.mp4/.webm</code> 视频录制）；<code>.json</code> 为第 4 轮结构化数据与总榜。纯本地生成 0 额外流量，绝不向服务器补拉，且不含任何源码。</p>
         <div class="section-head" style="margin-top:12px">
-          <h4 style="margin:0;font-size:13px;color:#cbd5e1">全 4 轮本地录像回放（仅播放本机已缓存局 · 0 流量）</h4>
+          <h4 class="sub-h">全 4 轮本地录像回放（仅本机已缓存的局）</h4>
         </div>
         <div id="resultsReplayPicker" class="replay-groups"></div>
       </div>
 
-      <div class="card" style="margin-top:16px">
+      <div class="card stack-gap">
         <div class="section-head">
           <h3>赛后代码进化审计（仅展示入场前同意公开的选手源码）</h3>
           <button id="btnLoadAudit" class="btn-accent btn-sm">展开查看赛后代码进化审计</button>
@@ -484,13 +738,15 @@
 
     <footer id="portalAttributionFooter" class="attribution-footer">
       <span>Original Project: LLM Tank Arena</span> ·
-      <span>Original Author: ch126</span> ·
+      <span>Original Author &amp; UI Redesign: ch126</span> ·
       <span>Douyin: 20989472016</span> ·
       <a href="https://github.com/ch126/llm-tank-arena" target="_blank" rel="noopener noreferrer">Source: https://github.com/ch126/llm-tank-arena</a> ·
       <span>GPL-3.0 (Section 7(b))</span> ·
       <a href="https://github.com/wang33550/llm-tank-arena-live" target="_blank" rel="noopener noreferrer">共创竞技场开源仓库：wang33550/llm-tank-arena-live</a>
     </footer>
   </main>
+  </div>
+  </div>
 
   <!-- DOC MODAL -->
   <div id="docModal" class="modal hidden">
@@ -498,7 +754,7 @@
     <div class="modal-card card">
       <div class="modal-head">
         <h3 id="docModalTitle">文档</h3>
-        <div style="display:flex;gap:8px;align-items:center">
+        <div class="head-inline">
           <button id="btnCopyDoc" class="btn-accent btn-xs">一键复制全文</button>
           <button id="btnCloseDoc" class="btn-xs">关闭</button>
         </div>
@@ -510,13 +766,13 @@
   <!-- VIDEO EXPORT MODAL -->
   <div id="videoExportModal" class="modal hidden">
     <div class="modal-backdrop"></div>
-    <div class="modal-card card" style="width:min(460px,92vw)">
+    <div class="modal-card card modal-sm">
       <div class="modal-head">
-        <h3>🎥 正在本地录制高清回放视频（0 服务器流量）</h3>
+        <h3>正在本地录制高清回放视频（0 服务器流量）</h3>
       </div>
       <div id="videoExportStatus" class="muted small">正在准备离屏画布与编码器...</div>
       <div class="export-progress-track"><div id="videoExportBarFill" class="export-progress-fill"></div></div>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <div class="modal-foot">
         <span class="muted small">录制期间请保持本标签页在前台，完成后自动下载</span>
         <button id="btnCancelVideoExport" type="button" class="btn-xs danger">取消录制</button>
       </div>
@@ -534,7 +790,7 @@
       <div id="ladderModalTarget" class="ladder-modal-target"></div>
 
       <div id="ladderAuthFields">
-        <div class="ladder-auth-tabs">
+        <div class="ladder-auth-tabs seg-mini" role="group" aria-label="身份方式">
           <button type="button" class="btn-xs active" data-auth-mode="recover">登录</button>
           <button type="button" class="btn-xs" data-auth-mode="register">注册</button>
         </div>
@@ -575,7 +831,7 @@
 
       <div id="ladderDropZone" class="drop-zone">
         <label class="drop-zone-inner" for="ladderFileInput">
-          <div class="drop-icon">⬆</div>
+          <div class="drop-icon"><svg class="ico"><use href="#i-upload"/></svg></div>
           <strong id="ladderFileLabel">点击选择或拖拽单文件 .js 坦克代码</strong>
           <span class="muted small">提交后先过 3 秒迷宫体检，再进行 1v1 对决</span>
         </label>
@@ -586,7 +842,7 @@
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="arena_canvas.js"></script>
   <script src="replay_exporter.js"></script>

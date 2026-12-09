@@ -114,26 +114,12 @@ $1    tanks: tanksArr,
     'observe obs.self/enemies'
   );
 
-  // 4) Fit the canvas and setup overlay below the topbar.
+  // 4) Reserve fixed topbar height in canvas fit()
   src = mustReplace(
     src,
     /const s = Math\.min\(window\.innerWidth \/ CANVAS_W, window\.innerHeight \/ VH\);/,
-    `const topbar = document.getElementById('practiceTopbar');
-    const topbarHeight = topbar?.offsetHeight || 48;
-    document.documentElement?.style.setProperty('--topbar-height', topbarHeight + 'px');
-    const s = Math.min(Math.max(1, window.innerWidth - 16) / CANVAS_W, Math.max(1, window.innerHeight - topbarHeight - 14) / VH);`,
+    'const s = Math.min(Math.max(320, window.innerWidth - 16) / CANVAS_W, Math.max(240, window.innerHeight - 62) / VH);',
     'fit() topbar clearance'
-  );
-  src = mustReplace(
-    src,
-    /window\.addEventListener\('resize', fit\); onLayout = fit; fit\(\);/,
-    `window.addEventListener('resize', fit);
-  if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(fit).observe(document.getElementById('practiceTopbar'));
-  }
-  onLayout = fit;
-  fit();`,
-    'fit() when topbar wraps'
   );
 
   // 5) Guard mouse & keyboard events when offline modal is open
@@ -160,11 +146,94 @@ $1    tanks: tanksArr,
   src = mustReplace(
     src,
     /get MAX_PLAYERS\(\) \{ return MAX_PLAYERS; \},/,
-    'setBoardSize,\n  get MAX_PLAYERS() { return MAX_PLAYERS; },',
+    'setBoardSize, tankInput,\n  get MAX_PLAYERS() { return MAX_PLAYERS; },',
     'export setBoardSize'
   );
 
+  // 7a) The practice page draws matches with the live arena renderer (see practice_arena_bridge.js):
+  //     game.js keeps simulating, but skips painting its own canvas while that bridge is active.
+  src = mustReplace(
+    src,
+    /function render\(\) \{\n  if \(!ctx\) return;/,
+    "function render() {\n  if (!ctx) return;\n  if (typeof window !== 'undefined' && window.__PRACTICE_EXTERNAL_RENDER__) return;",
+    'external render switch'
+  );
+
+  // 7) Graphite dark theme for the in-match canvas (matches the arena site palette).
+  //    Only the play / results screens are re-tinted; the classic canvas menu keeps its light look.
+  src = applyGraphiteTheme(src);
+
   return escapeScriptContent(src);
+}
+
+function mustSwap(src, from, to, label, count = 1) {
+  const n = src.split(from).length - 1;
+  if (n !== count) {
+    throw new Error(`Theme patch failed (${label}): expected ${count} match(es) in game.js, found ${n}`);
+  }
+  return src.split(from).join(to);
+}
+
+function applyGraphiteTheme(src) {
+  const swaps = [
+    // palette constants used by all HUD text
+    ["const INK = '#222', MUTED = '#888', PANEL_LINE = '#d6d6d6';",
+      "const INK = '#f2f2f2', MUTED = '#8a8a90', PANEL_LINE = 'rgba(255,255,255,0.07)';", 'hud palette'],
+    // player-name tint: lift instead of darken on a dark background
+    ['const nameColor = c => rgbOf(c.map(v => v * 0.75 + 0), 2.55);',
+      'const nameColor = c => rgbOf(c.map(v => v * 0.6 + 38), 2.55);', 'name tint'],
+    // page background behind play / results (menu stays light)
+    ["  ctx.fillStyle = '#fff';\n  ctx.fillRect(0, 0, CANVAS_W, VH);\n  if (G.screen === 'play')",
+      "  ctx.fillStyle = (G.screen === 'play' || G.screen === 'results') ? '#0e0e0f' : '#fff';\n  ctx.fillRect(0, 0, CANVAS_W, VH);\n  if (G.screen === 'play')", 'canvas bg'],
+    // board, frame, walls, bullets, debris
+    ["ctx.fillStyle = '#f5f3ee'; ctx.fillRect(INNER.x0, INNER.y0, BOARD_W, BOARD_H);",
+      "ctx.fillStyle = '#1b1b1d'; ctx.fillRect(INNER.x0, INNER.y0, BOARD_W, BOARD_H);", 'board fill'],
+    ["ctx.strokeStyle = '#3c3c3c'; ctx.lineWidth = 6;", "ctx.strokeStyle = '#2f2f33'; ctx.lineWidth = 6;", 'board frame'],
+    ["  ctx.fillStyle = '#1c1c1c';\n  for (const r of R.walls.rects)", "  ctx.fillStyle = '#7a7a80';\n  for (const r of R.walls.rects)", 'walls'],
+    ["  ctx.fillStyle = '#1e1e1e';\n  // drawn smaller than the hit circle", "  ctx.fillStyle = '#f2f2f2';\n  // drawn smaller than the hit circle", 'bullets'],
+    ["} else { ctx.fillStyle = '#2a2a2a'; disc(f.x, f.y, 2); }", "} else { ctx.fillStyle = '#d6d6da'; disc(f.x, f.y, 2); }", 'frag pellets'],
+    ["ctx.fillStyle = d.sq ? rgbOf0(d.color) : '#3a3a3a';", "ctx.fillStyle = d.sq ? rgbOf0(d.color) : '#8a8a90';", 'debris'],
+    // powerup crates, missiles, mines
+    ["ctx.fillStyle = '#fff'; ctx.strokeStyle = '#333'; ctx.lineWidth = 1.5;\n  rrect(-10.5, -10.5, 21, 21, 4);",
+      "ctx.fillStyle = '#2a2a2d'; ctx.strokeStyle = '#e8f5a3'; ctx.lineWidth = 1.5;\n  rrect(-10.5, -10.5, 21, 21, 4);", 'powerup crate'],
+    ["ctx.fillStyle = '#333'; ctx.strokeStyle = '#333'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';",
+      "ctx.fillStyle = '#e8f5a3'; ctx.strokeStyle = '#e8f5a3'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';", 'powerup glyph'],
+    ["  ctx.fillStyle = '#222';\n  ctx.beginPath(); ctx.moveTo(-6.5, -2.5);", "  ctx.fillStyle = '#9a9a9e';\n  ctx.beginPath(); ctx.moveTo(-6.5, -2.5);", 'missile fins'],
+    ["ctx.fillStyle = m.kind === 'rc' ? rgbOf0(col) : '#5a5a5a';", "ctx.fillStyle = m.kind === 'rc' ? rgbOf0(col) : '#8a8a90';", 'missile body'],
+    ["ctx.fillStyle = '#3a3a3a'; ctx.strokeStyle = '#777'; ctx.lineWidth = 1.4;", "ctx.fillStyle = '#2a2a2d'; ctx.strokeStyle = '#8a8a90'; ctx.lineWidth = 1.4;", 'mine'],
+    // kill-feed chips over the board
+    ["ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(x - 8, y - 2, wsum + 16, 22);",
+      "ctx.fillStyle = 'rgba(35,35,37,0.92)'; ctx.fillRect(x - 8, y - 2, wsum + 16, 22);", 'kill feed chip'],
+    // score panel, decision key caps, bottom totals
+    ["  ctx.fillStyle = '#fff'; ctx.fillRect(x, y, w, h);\n  ctx.strokeStyle = PANEL_LINE;",
+      "  ctx.fillStyle = '#1b1b1d'; ctx.fillRect(x, y, w, h);\n  ctx.strokeStyle = PANEL_LINE;", 'score panel'],
+    ["rgbOf(col)) : '#eee';", "rgbOf(col)) : '#2a2a2d';", 'key cap off'],
+    ["ctx.strokeStyle = '#bbb'; ctx.lineWidth = 1; ctx.strokeRect(cx + 0.5, ry + 2.5, bw - 1, 15);",
+      "ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1; ctx.strokeRect(cx + 0.5, ry + 2.5, bw - 1, 15);", 'key cap line'],
+    ["on ? '#fff' : '#999', 'center', 'alphabetic', '700');", "on ? '#fff' : '#6b6b70', 'center', 'alphabetic', '700');", 'key cap text'],
+    ["  ctx.fillStyle = '#fff'; ctx.fillRect(0, y0, CANVAS_W, VH - y0);", "  ctx.fillStyle = '#141415'; ctx.fillRect(0, y0, CANVAS_W, VH - y0);", 'totals bar'],
+    // pause card + results overlay
+    ["ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillRect(0, 0, CANVAS_W, VH);", "ctx.fillStyle = 'rgba(14,14,15,0.66)'; ctx.fillRect(0, 0, CANVAS_W, VH);", 'pause scrim'],
+    ["ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ccc'; ctx.lineWidth = 1.5;\n  rrect(W / 2 - 280, 300,",
+      "ctx.fillStyle = '#1b1b1d'; ctx.strokeStyle = 'rgba(255,255,255,0.1)'; ctx.lineWidth = 1.5;\n  rrect(W / 2 - 280, 300,", 'pause card'],
+    ["text('Paused — Shift+P to resume, Esc for menu, [ ] slow motion', W / 2, 420, 14, 'rgb(60,60,60)', 'center');",
+      "text('Paused — Shift+P to resume, Esc for menu, [ ] slow motion', W / 2, 420, 14, '#9a9a9e', 'center');", 'pause hint'],
+    ["KD: ${d ? Math.round(k / d * 100) / 100 : k}`, W / 2, y, 11, 'rgb(60,60,60)', 'center');",
+      "KD: ${d ? Math.round(k / d * 100) / 100 : k}`, W / 2, y, 11, '#9a9a9e', 'center');", 'pause stats'],
+    ["  ctx.fillStyle = 'rgba(255,255,255,0.88)';\n  ctx.fillRect(0, 0, CANVAS_W, VH);", "  ctx.fillStyle = 'rgba(14,14,15,0.92)';\n  ctx.fillRect(0, 0, CANVAS_W, VH);", 'results scrim'],
+    // shared typography + accent colours with the live arena renderer, no emoji
+    ["const UI = 'Helvetica Neue, Helvetica, Arial, sans-serif';",
+      "const UI = '\"Inter\", -apple-system, \"SF Pro Text\", \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif';", 'ui font'],
+    ["rank === 1 && G.scores[id] > 0 ? '#c9971a' : MUTED", "rank === 1 && G.scores[id] > 0 ? '#e8f5a3' : MUTED", 'leader colour'],
+    ["uiText('▲', x + 14, ry + 33, 8, '#3a9a46', 'center');", "uiText('▲', x + 14, ry + 33, 8, '#5ed16a', 'center');", 'rank-up colour'],
+    ["uiText('✕', x + 200, ry + 21, 13, '#b33',", "uiText('✕', x + 200, ry + 21, 13, '#e5534b',", 'dead mark'],
+    ["22, 31, 13, '#c0392b', 'left', 'alphabetic', 'bold');", "22, 31, 13, '#f0a43a', 'left', 'alphabetic', 'bold');", 'slow-mo colour'],
+    ["lives`, x + 70, ry + rowH - 6, 9, '#c0392b');", "lives`, x + 70, ry + rowH - 6, 9, '#ee7a73');", 'lives colour'],
+    ['uiText(`💭 ${st.length > 40', 'uiText(`${st.length > 40', 'thought emoji'],
+    ["(label === 'FIRE' ? '#e0452b' : rgbOf(col))", "(label === 'FIRE' ? '#e5534b' : rgbOf(col))", 'fire cap'],
+  ];
+  for (const [from, to, label] of swaps) src = mustSwap(src, from, to, label);
+  return src;
 }
 
 function loadEmbeddedAIs() {
@@ -281,7 +350,7 @@ function buildOfflineAppScript(docsJson) {
   function toast(msg, isErr = false) {
     const el = $('toast');
     el.textContent = msg;
-    el.style.borderColor = isErr ? '#f43f5e' : '#38bdf8';
+    el.classList.toggle('is-err', !!isErr);
     el.classList.remove('hidden');
     clearTimeout(toast._t);
     toast._t = setTimeout(() => el.classList.add('hidden'), 3600);
@@ -678,13 +747,13 @@ function buildOfflineAppScript(docsJson) {
     if (report.ok) {
       box.className = 'preflight-box ok';
       const warn = report.warnings?.length ? \`\\n提示：\${report.warnings.join('；')}\` : '';
-      box.textContent = \`[\${filename}] 自检通过！已载入为「★ \${filename.replace(/\\.(js|mjs|txt)$/i, '')}」\\n适配方式：\${report.adapterType}\\n平均耗时：\${report.avgMs} ms/帧（稳态峰值 \${report.maxMs} ms）· \${report.codeLines} 行\${warn}\`;
+      box.textContent = \`[\${filename}] 自检通过，已载入为「★ \${filename.replace(/\\.(js|mjs|txt)$/i, '')}」\\n适配方式：\${report.adapterType}\\n平均耗时：\${report.avgMs} ms/帧（稳态峰值 \${report.maxMs} ms）· \${report.codeLines} 行\${warn}\`;
     } else {
       box.className = 'preflight-box err';
       box.innerHTML = \`<div><strong>[\${escapeHtml(filename)}] 自检未通过：</strong>\${escapeHtml(report.error)}</div><button id="btnCopyErrFix" class="btn-xs" style="margin-top:8px">一键复制报错给 AI 修复</button>\`;
       $('btnCopyErrFix').onclick = () => {
         const prompt = \`我的参赛坦克 JS 代码在 3 秒迷宫体检中失败，请帮我修复并保持单文件纯 JS（TT.registerAI 接口，动态读取 obs.cols/rows/walls）：\\n错误信息：\${report.error}\`;
-        copyText(prompt).then(() => toast('已复制修复 Prompt！')).catch(() => toast(prompt));
+        copyText(prompt).then(() => toast('已复制修复 Prompt')).catch(() => toast(prompt));
       };
     }
   }
@@ -715,7 +784,7 @@ function buildOfflineAppScript(docsJson) {
         else state.seats[1] = id;
         savePrefs();
         renderSetup();
-        toast('已将 1 号位切换为该上传脚本！');
+        toast('已将 1 号位切换为该上传脚本');
       };
     });
     list.querySelectorAll('[data-del]').forEach(btn => {
@@ -746,7 +815,7 @@ function buildOfflineAppScript(docsJson) {
       } else if (report.spec && report.errors === 0) {
         // Allow loading even if frame budget exceeded slightly in browser DevTools, with explicit error warning
         registerUploadedCustomAI(file.name, report);
-        toast(\`\${file.name} 耗时超线上红线，请参考红字优化后再参赛！\`, true);
+        toast(\`\${file.name} 耗时超线上红线，请参考红字优化后再参赛\`, true);
       } else {
         toast(\`\${file.name} 未通过自检\`, true);
       }
@@ -839,7 +908,7 @@ function buildOfflineAppScript(docsJson) {
     $('manyTitle').textContent = vs ? \`围攻方 AI 阵容（\${state.vsN} 辆队友）\` : \`参战席位配置（\${n} 辆各自为战）\`;
     $('manyHint').textContent = vs
       ? '围攻方互相不伤也不撞，协同包抄 1 号位；1 号位把他们当成普通敌人（可设多条命，复活带 2 秒无敌）。'
-      : '1 号位可选本地上传的自测 AI、人类操作或原作者 AI；2~N 号位可自由搭配 10 位原作者程序源码！';
+      : '1 号位可选本地上传的自测 AI、人类操作或原作者 AI；2~N 号位可自由搭配 10 位原作者程序源码';
 
     const first = vs ? 2 : 1;
     const rows = [];
@@ -998,6 +1067,11 @@ function buildOfflineAppScript(docsJson) {
   $('btnStartMatch').onclick = startOfflineMatch;
   $('btnPauseToggle').onclick = () => { if (G.screen === 'play') G.paused = !G.paused; };
   $('btnDecToggle').onclick = () => { G.showDecisions = !G.showDecisions; };
+  if (typeof setInterval === 'function') setInterval(() => {
+    document.querySelectorAll('[data-speed-idx]').forEach(b => b.classList.toggle('active', Number(b.dataset.speedIdx) === (G.speedIdx || 0)));
+    $('btnDecToggle').classList.toggle('active', !!G.showDecisions);
+    $('btnPauseToggle').classList.toggle('active', !!G.paused);
+  }, 200);
   document.querySelectorAll('[data-speed-idx]').forEach(btn => {
     btn.onclick = () => { G.speedIdx = Number(btn.dataset.speedIdx) || 0; };
   });
@@ -1020,7 +1094,7 @@ function buildOfflineAppScript(docsJson) {
     if (!state.currentDocMarkdown) return;
     try {
       await copyText(state.currentDocMarkdown);
-      toast('已复制当前文档全文！');
+      toast('已复制当前文档全文');
     } catch (err) { toast('复制失败，请手动全选复制', true); }
   };
   const closeDoc = () => {
@@ -1051,6 +1125,8 @@ function buildHtml() {
   const embeddedAIs = loadEmbeddedAIs();
   const docsJson = loadEmbeddedDocs();
   const appScript = buildOfflineAppScript(docsJson);
+  const arenaRenderer = escapeScriptContent(fs.readFileSync(path.join(ARENA_DIR, 'public', 'arena_canvas.js'), 'utf8').replace(/\r\n/g, '\n'));
+  const arenaBridge = escapeScriptContent(fs.readFileSync(path.join(__dirname, 'practice_arena_bridge.js'), 'utf8').replace(/\r\n/g, '\n'));
 
   return `<!doctype html>
 <html lang="zh-CN">
@@ -1060,218 +1136,358 @@ function buildHtml() {
   <title>LLM Tank Arena · 离线练习与自检器（100% 本地零流量）</title>
   <style>
     :root {
-      --bg: #050811;
-      --panel: #0b111e;
-      --panel-2: #111827;
-      --border: #1e293b;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-      --cyan: #38bdf8;
-      --gold: #fbbf24;
-      --green: #34d399;
-      --red: #f43f5e;
+      color-scheme: dark;
+      --bg: #0e0e0f; --rail: #161617; --panel: #1b1b1d; --card: #232325; --chip: #2a2a2d; --chip-h: #323236; --inset: #141415;
+      --border: rgba(255, 255, 255, 0.06); --border-strong: rgba(255, 255, 255, 0.1);
+      --text: #f2f2f2; --muted: #a1a1a6; --dim: #85858b;
+      --accent: #e8f5a3; --ink: #141410; --green: #5ed16a; --orange: #f0a43a; --red: #e5534b; --blue: #4aa8d8;
+      --ease: cubic-bezier(0.23, 1, 0.32, 1);
+      /* legacy aliases */
+      --cyan: var(--blue); --gold: var(--orange); --panel-2: var(--card);
     }
     * { box-sizing: border-box; }
     html, body {
-      margin: 0; height: 100%; background: #14161d; color: var(--text);
-      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      margin: 0; height: 100%; background: var(--bg); color: var(--text);
+      font: 14px/1.5 "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+      line-break: strict;
+      -webkit-font-smoothing: antialiased;
       overflow: hidden;
     }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .hidden { display: none !important; }
     .muted { color: var(--muted); }
     .small { font-size: 12px; }
+    code { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; font-size: 0.92em; background: var(--chip); padding: 1px 4px; border-radius: 5px; }
 
     .topbar {
-      position: fixed; top: 0; left: 0; right: 0; height: 48px; z-index: 20;
+      position: fixed; top: 8px; left: 10px; right: 10px; height: 46px; z-index: 20;
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 0 16px;
-      background: rgba(11, 17, 30, 0.96);
-      border-bottom: 1px solid var(--border);
+      padding: 0 6px 0 16px;
+      background: rgba(22, 22, 23, 0.94);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
     }
-    .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-    .brand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
-    .brand-title { font-weight: 800; font-size: 14px; }
+    .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; }
+    .brand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); flex: none; }
+    .brand-title { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
     .offline-pill {
-      font-size: 11px; padding: 2px 8px; border-radius: 99px; font-weight: 700;
-      background: rgba(52, 211, 153, 0.16); color: var(--green); border: 1px solid rgba(52, 211, 153, 0.45);
+      font-size: 11px; padding: 3px 8px; border-radius: 999px; font-weight: 600;
+      background: rgba(94, 209, 106, 0.14); color: var(--green);
     }
-    .nav-group { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; }
+    .nav-group { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+    .nav-group::-webkit-scrollbar { display: none; }
+    .vsep { width: 1px; height: 18px; background: var(--border-strong); margin: 0 2px; flex: none; }
 
     button {
-      cursor: pointer; border: 1px solid #334155; background: var(--panel-2); color: var(--text);
-      border-radius: 7px; padding: 6px 11px; font-size: 12px; font-weight: 600; font-family: inherit;
-      transition: 0.15s; white-space: nowrap;
+      cursor: pointer; border: 0; background: var(--chip); color: var(--text);
+      border-radius: 999px; height: 32px; padding: 0 12px; font-size: 12.5px; font-weight: 500; font-family: inherit;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease); white-space: nowrap;
     }
-    button:hover:not(:disabled) { border-color: var(--cyan); }
-    .btn-primary {
-      background: linear-gradient(135deg, #0284c7, #2563eb); border-color: #38bdf8; color: #fff;
-      font-size: 14px; padding: 10px 20px;
-    }
-    .btn-accent { background: linear-gradient(135deg, #d97706, #b45309); border-color: var(--gold); color: #fff; }
-    .btn-xs { padding: 4px 8px; font-size: 11.5px; }
-    .btn-xs.danger { border-color: rgba(244, 63, 94, 0.5); color: #fda4af; }
+    button:active:not(:disabled) { transform: scale(0.97); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    @media (hover: hover) and (pointer: fine) { button:hover:not(:disabled) { background: var(--chip-h); } }
+    .btn-primary { background: var(--accent); color: var(--ink); font-size: 14px; font-weight: 600; height: 42px; padding: 0 24px; }
+    @media (hover: hover) and (pointer: fine) { .btn-primary:hover:not(:disabled) { background: #f1fbbf; } }
+    .btn-accent { background: var(--text); color: #111; font-weight: 600; }
+    @media (hover: hover) and (pointer: fine) { .btn-accent:hover:not(:disabled) { background: #fff; } }
+    .btn-xs { height: 30px; padding: 0 12px; font-size: 12px; }
+    .btn-xs.active { background: var(--text); color: #111; font-weight: 600; }
+    .btn-xs.danger { background: rgba(229, 83, 75, 0.14); color: #f2938d; }
+    .seg-mini { display: inline-flex; gap: 2px; padding: 2px; background: var(--card); border-radius: 999px; flex: none; }
+    .seg-mini button { height: 26px; background: transparent; color: var(--muted); padding: 0 10px; }
+    .seg-mini button.active { background: var(--text); color: #111; }
+    .btn-doc { background: transparent; color: var(--muted); }
+    @media (hover: hover) and (pointer: fine) { .btn-doc:hover:not(:disabled) { color: var(--text); background: var(--chip); } }
 
-    canvas#game {
-      display: block; position: absolute; left: 50%; top: calc((100% + var(--topbar-height, 48px)) / 2);
-      transform: translate(-50%, -50%); background: #fff;
-      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+    canvas#game { display: none; }
+
+    /* match stage: same layout and parts as the live match page */
+    #practiceStage {
+      position: fixed; top: 64px; left: 10px; right: 10px; bottom: 10px;
+      display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto minmax(0, 1fr); gap: 12px;
+    }
+    #practiceStage.is-idle .ps-canvas-card canvas, #practiceStage.is-idle .ps-side { visibility: hidden; }
+    .ps-strip {
+      grid-column: 1 / -1;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 8px 8px 8px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 999px;
+    }
+    .ps-meta { display: flex; align-items: center; gap: 14px; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .ps-stage-tag { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: rgba(232, 245, 163, 0.14); color: var(--accent); font-size: 12px; font-weight: 600; }
+    .ps-stage-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    #psClock { font-size: 15px; font-weight: 600; }
+    .ps-slow { height: 24px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 999px; background: rgba(240, 164, 58, 0.15); color: var(--orange); font-size: 11.5px; font-weight: 600; }
+    .ps-canvas-card {
+      position: relative; min-height: 0;
+      display: flex; align-items: center; justify-content: center;
+      padding: 10px; background: var(--inset); border: 1px solid var(--border); border-radius: 20px;
+    }
+    #arenaCanvas { display: block; border-radius: 14px; cursor: crosshair; }
+    .ps-side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+    .ps-panel { background: var(--panel); border: 1px solid var(--border); border-radius: 20px; padding: 16px; min-height: 0; display: flex; flex-direction: column; }
+    .ps-panel.grow { flex: 1 1 0; }
+    .ps-panel:not(.grow) { flex: 0 0 auto; max-height: 42%; }
+    .ps-panel h3 { margin: 0; font-size: 15px; font-weight: 600; }
+    .ps-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .tel-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; scrollbar-width: thin; min-height: 0; }
+    .tel-item { background: var(--card); border-radius: 12px; padding: 10px 12px; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
+    .tel-item.dead { opacity: 0.55; }
+    .tel-row, .tel-action-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .tel-action-row { font-size: 11px; color: var(--muted); }
+    .tel-name { display: flex; align-items: center; gap: 8px; font-weight: 600; min-width: 0; font-size: 12.5px; }
+    .tel-name-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+    .tel-score-line { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tel-note { font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rank-badge { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 4px; font-size: 11px; font-weight: 700; border-radius: 6px; background: var(--chip); color: var(--muted); font-variant-numeric: tabular-nums; }
+    .rank-badge.r1, .rank-medal.r1 { background: var(--accent); color: var(--ink); }
+    .rank-badge.r2, .rank-medal.r2 { background: #d9d9db; color: #111; }
+    .rank-badge.r3, .rank-medal.r3 { background: rgba(240, 164, 58, 0.22); color: var(--orange); }
+    .key-pills { display: inline-flex; gap: 3px; }
+    .kp { display: inline-grid; place-items: center; width: 17px; height: 16px; border-radius: 4px; font-size: 9px; font-weight: 700; background: var(--panel); color: var(--dim); }
+    .kp.on { background: rgba(74, 168, 216, 0.3); color: #d7efff; }
+    .kp.fire.on { background: rgba(229, 83, 75, 0.4); color: #ffe1df; }
+    .wpn-pill { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--chip); white-space: nowrap; }
+    .kia { color: #ee7a73; font-weight: 600; }
+    .danger-track { height: 4px; background: var(--chip); border-radius: 99px; overflow: hidden; }
+    .danger-fill { height: 100%; border-radius: 99px; transition: width 0.08s linear; }
+    .feed { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; font-size: 12px; max-height: 26vh; scrollbar-width: thin; }
+    .kill-row { position: relative; background: var(--card); padding: 8px 10px 8px 14px; border-radius: 10px; line-height: 1.45; }
+    .kill-row::before { content: ""; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--bar, var(--muted)); }
+    .tgl { position: relative; background: transparent; color: var(--muted); padding: 0 48px 0 10px; }
+    .tgl::before { content: ""; position: absolute; right: 6px; top: 50%; width: 34px; height: 20px; margin-top: -10px; border-radius: 999px; background: var(--chip); transition: background-color 200ms ease; }
+    .tgl::after { content: ""; position: absolute; right: 24px; top: 50%; width: 14px; height: 14px; margin-top: -8px; border-radius: 50%; background: var(--dim); transition: transform 220ms var(--ease), background-color 200ms ease; }
+    .tgl.active { background: transparent; color: var(--text); }
+    .tgl.active::before { background: rgba(94, 209, 106, 0.22); }
+    .tgl.active::after { background: var(--green); transform: translateX(14px); }
+    @media (hover: hover) and (pointer: fine) { .tgl:hover:not(:disabled) { background: transparent; color: var(--text); } }
+    .ps-banner {
+      position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+      background: rgba(62, 45, 22, 0.94); color: #f6d7a6; padding: 12px 20px; border-radius: 14px;
+      font-weight: 600; font-size: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); pointer-events: none; white-space: nowrap;
+    }
+    .ps-veil {
+      position: absolute; inset: 10px; border-radius: 14px; display: grid; place-items: center;
+      background: rgba(14, 14, 15, 0.6); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+      font-size: 15px; font-weight: 600; color: var(--text); pointer-events: none;
+    }
+    .ps-veil > div { text-align: center; }
+    .ps-veil small { display: block; margin-top: 6px; font-size: 12px; font-weight: 500; color: var(--muted); text-align: center; }
+    #psResults { position: fixed; inset: 0; z-index: 14; display: grid; place-items: center; background: rgba(10, 10, 11, 0.72); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+    .ps-results-card { width: min(560px, 92vw); background: var(--panel); border: 1px solid var(--border); border-radius: 24px; padding: 24px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55); }
+    .ps-results-card h2 { margin: 0 0 4px; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+    .ps-results-card table { width: 100%; border-collapse: collapse; margin: 16px 0 16px; font-size: 13px; }
+    .ps-results-card th, .ps-results-card td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    .ps-results-card th { color: var(--dim); font-weight: 500; font-size: 12px; }
+    .ps-results-card .num { font-variant-numeric: tabular-nums; }
+    .ps-results-card .swatch { display: inline-block; vertical-align: -1px; margin-right: 4px; }
+    .rank-medal { display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 8px; border-radius: 999px; font-weight: 700; font-size: 12px; background: var(--chip); }
+    .ps-results-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+    @media (max-width: 960px) {
+      #practiceStage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(320px, 62vh) auto; overflow-y: auto; }
+      .ps-side { min-height: auto; }
     }
 
     #setupOverlay {
-      position: fixed; inset: var(--topbar-height, 48px) 0 0 0; z-index: 30;
-      background: rgba(5, 8, 17, 0.86); backdrop-filter: blur(4px);
-      overflow-y: auto; padding: 18px 20px 36px;
+      position: fixed; inset: 0; z-index: 15;
+      background: rgba(10, 10, 11, 0.82); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      overflow-y: auto; padding: 72px 20px 36px;
       display: flex; align-items: flex-start; justify-content: center;
     }
     .setup-shell {
-      width: min(1180px, 100%); background: var(--panel); border: 1px solid var(--border);
-      border-radius: 14px; padding: 20px 22px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+      width: min(1220px, 100%); background: var(--rail); border: 1px solid var(--border);
+      border-radius: 24px; padding: 24px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
       margin: auto;
     }
     .setup-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-      border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+      padding-bottom: 20px; margin-bottom: 4px;
     }
-    .setup-head h1 { margin: 0 0 4px; font-size: 20px; color: #f8fafc; }
-    .setup-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 18px; align-items: start; }
-    @media (max-width: 960px) { .setup-grid { grid-template-columns: minmax(0, 1fr); } }
-    @media (max-width: 640px) {
-      .topbar { height: auto; min-height: 48px; max-height: 45vh; overflow-y: auto; flex-wrap: wrap; padding: 8px 10px; }
-      .brand, .nav-group { min-width: 0; max-width: 100%; flex-wrap: wrap; }
-      .brand { white-space: normal; }
-      #setupOverlay { padding: 10px 8px 24px; }
-      .setup-shell { padding: 12px; }
-    }
+    .setup-head h1 { margin: 0 0 6px; font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+    .head-actions { display: flex; gap: 8px; align-items: center; }
+    .setup-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 16px; align-items: start; }
+    @media (max-width: 960px) { .setup-grid { grid-template-columns: 1fr; } }
 
-    .subcard {
-      background: #060a14; border: 1px solid var(--border); border-radius: 11px; padding: 15px;
-      min-width: 0; max-width: 100%; overflow-wrap: anywhere;
-    }
-    .subcard h2 { margin: 0 0 8px; font-size: 16px; color: #f8fafc; }
+    .subcard { background: var(--panel); border: 1px solid var(--border); border-radius: 20px; padding: 20px; }
+    .subcard h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .step-pill { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--ink); font-size: 11.5px; font-weight: 700; flex: none; }
+    .lede { margin: 0 0 12px; line-height: 1.6; }
 
     .drop-zone {
-      border: 1.5px dashed #475569; border-radius: 9px; padding: 16px; text-align: center;
-      background: #0b111e; margin: 10px 0 12px;
+      border: 1px dashed rgba(255, 255, 255, 0.16); border-radius: 14px; padding: 16px; text-align: center;
+      background: var(--card); margin: 12px 0;
+      transition: border-color 150ms ease, background-color 150ms ease;
     }
-    .drop-zone.dragover { border-color: var(--cyan); background: rgba(56, 189, 248, 0.08); }
+    .drop-zone.dragover { border-color: var(--accent); background: rgba(232, 245, 163, 0.06); }
     .drop-zone p { margin: 4px 0; }
-    .drop-zone input[type="file"] { margin-top: 8px; font-size: 12px; color: var(--muted); max-width: 100%; }
-
-    .preflight-box {
-      border-radius: 8px; padding: 10px 12px; font-size: 12px; margin-bottom: 12px;
-      white-space: pre-wrap; word-break: break-word; line-height: 1.5;
+    .drop-zone input[type="file"] { margin-top: 10px; font-size: 12px; color: var(--muted); max-width: 100%; }
+    .drop-zone input[type="file"]::file-selector-button {
+      font: inherit; font-weight: 600; border: 0; border-radius: 999px; height: 30px; padding: 0 14px; margin-right: 10px;
+      background: var(--text); color: #111; cursor: pointer;
     }
-    .preflight-box.ok { background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.45); color: #a7f3d0; }
-    .preflight-box.err { background: rgba(244, 63, 94, 0.12); border: 1px solid rgba(244, 63, 94, 0.45); color: #fecdd3; }
 
+    .preflight-box { border-radius: 12px; padding: 12px 12px; font-size: 12px; margin-bottom: 12px; white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+    .preflight-box.ok { background: rgba(94, 209, 106, 0.12); color: #a9e8b0; }
+    .preflight-box.err { background: rgba(229, 83, 75, 0.14); color: #f4aaa5; }
+
+    .list-label { font-size: 12.5px; font-weight: 600; margin: 4px 0 6px; }
     .custom-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
     .custom-ai-row {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      background: #0b111e; border: 1px solid #1e293b; border-radius: 8px; padding: 8px 10px;
-      font-size: 12.5px;
+      background: var(--card); border-radius: 12px; padding: 10px 12px; font-size: 12.5px;
     }
 
-    .presets-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .presets-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
     .cfg-row { display: flex; align-items: center; gap: 10px; margin: 10px 0; flex-wrap: wrap; }
-    .cfg-row > label:first-child { width: 74px; color: var(--muted); font-size: 13px; flex: none; }
-    .seg { display: inline-flex; border: 1px solid #334155; border-radius: 8px; overflow: hidden; flex-wrap: wrap; }
-    .seg button { border: 0; border-radius: 0; background: #0b111e; color: #cbd5e1; padding: 6px 11px; }
-    .seg button + button { border-left: 1px solid #334155; }
-    .seg button.on { background: var(--cyan); color: #050811; font-weight: 700; }
+    .cfg-row > label:first-child { width: 74px; color: var(--muted); font-size: 12.5px; flex: none; }
+    .seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--card); border: 1px solid var(--border); border-radius: 999px; flex-wrap: wrap; }
+    .seg button { height: 28px; background: transparent; color: var(--muted); padding: 0 12px; font-size: 12px; }
+    .seg button.on { background: var(--text); color: #111; font-weight: 600; }
+    @media (hover: hover) and (pointer: fine) { .seg button:not(.on):hover:not(:disabled) { background: rgba(255, 255, 255, 0.05); color: var(--text); } }
 
     select {
-      background: #0b111e; border: 1px solid #334155; color: var(--text);
-      border-radius: 6px; padding: 6px 8px; font-size: 12.5px; font-family: inherit;
+      appearance: none; height: 34px;
+      background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9a9e' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center / 13px;
+      border: 1px solid var(--border); color: var(--text);
+      border-radius: 10px; padding: 0 30px 0 12px; font-size: 12.5px; font-family: inherit;
     }
-    .side-box {
-      border: 1px solid #1e293b; border-radius: 9px; padding: 10px 12px; margin: 10px 0; background: #0b111e;
-    }
-    .side-box h3 { margin: 0 0 8px; font-size: 13px; color: var(--gold); }
-    .seats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr)); gap: 8px; }
-    .seat-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    .side-box { border-radius: 14px; padding: 14px; margin: 12px 0; background: var(--card); }
+    .side-box h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--text); }
+    .side-box select { background-color: var(--panel); }
+    .seats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+    .seat-item { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
     .seat-item select { flex: 1; min-width: 0; }
-    .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; border: 1px solid rgba(255, 255, 255, 0.35); }
+    .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 
-    .start-bar {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-      margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
-    }
+    .start-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 
     .modal { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 20px; }
-    .modal-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.78); }
+    .modal-backdrop { position: absolute; inset: 0; background: rgba(8, 8, 9, 0.66); backdrop-filter: blur(4px); }
     .modal-card {
       position: relative; z-index: 2; width: min(920px, 95vw); max-height: 88vh;
-      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
-      display: flex; flex-direction: column;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 20px; padding: 20px;
+      display: flex; flex-direction: column; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
     }
-    .modal-head {
-      display: flex; justify-content: space-between; align-items: center;
-      border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px;
-    }
-    .modal-head h3 { margin: 0; }
-    .doc-body { overflow-y: auto; font-size: 14px; line-height: 1.65; color: #cbd5e1; padding-right: 6px; }
-    .doc-body h1, .doc-body h2, .doc-body h3 { color: #f8fafc; margin-top: 18px; }
-    .doc-body code { background: #1e293b; padding: 1px 5px; border-radius: 4px; font-family: monospace; font-size: 12.5px; }
-    .doc-body pre { background: #03050c; border: 1px solid var(--border); padding: 12px; border-radius: 8px; overflow-x: auto; }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 14px; }
+    .modal-head h3 { margin: 0; font-size: 16px; font-weight: 600; }
+    .doc-body { overflow-y: auto; font-size: 14px; line-height: 1.7; color: #cfcfd2; padding-right: 8px; scrollbar-width: thin; }
+    .doc-body h1, .doc-body h2, .doc-body h3 { color: var(--text); margin-top: 24px; }
+    .doc-body code { background: var(--chip); padding: 1px 6px; border-radius: 5px; font-size: 12.5px; }
+    .doc-body pre { background: var(--inset); border: 1px solid var(--border); padding: 14px; border-radius: 12px; overflow-x: auto; }
     .doc-body pre code { background: transparent; padding: 0; }
-    .doc-body table { width: 100%; border-collapse: collapse; margin: 10px 0; }
-    .doc-body th, .doc-body td { border: 1px solid #334155; padding: 6px 9px; font-size: 13px; }
-    .doc-body th { background: #0f172a; }
+    .doc-body table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+    .doc-body th, .doc-body td { border: 1px solid var(--border-strong); padding: 8px 10px; font-size: 13px; }
+    .doc-body th { background: var(--card); }
+    .doc-body blockquote { margin: 12px 0; padding: 10px 14px; background: rgba(240, 164, 58, 0.1); border-left: 3px solid var(--orange); border-radius: 10px; }
+    .doc-body a { color: var(--accent); }
 
     .toast {
-      position: fixed; bottom: 20px; right: 24px; z-index: 80;
-      background: #0f172a; border: 1px solid var(--cyan); color: #f8fafc;
-      padding: 10px 16px; border-radius: 8px; font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+      position: fixed; bottom: 20px; right: 22px; z-index: 80;
+      display: flex; align-items: center; gap: 10px; max-width: min(440px, calc(100vw - 44px));
+      background: var(--card); border: 1px solid var(--border-strong); color: var(--text);
+      padding: 12px 16px; border-radius: 14px; font-size: 13px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
     }
-    .attribution-footer {
-      margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border);
-      text-align: center; font-size: 11.5px; color: var(--muted); line-height: 1.6;
+    .toast::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--green); }
+    .toast.is-err::before { background: var(--red); }
+    .attribution-footer { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--dim); line-height: 1.7; }
+    .attribution-footer a { color: var(--muted); text-decoration: none; }
+    @media (hover: hover) and (pointer: fine) { .attribution-footer a:hover { color: var(--accent); text-decoration: underline; } }
+    @media (max-width: 760px) {
+      .brand-title, .offline-pill { display: none; }
+      .setup-shell { padding: 16px; border-radius: 20px; }
+      .setup-head h1 { font-size: 20px; }
+      #setupOverlay { padding: 66px 10px 24px; }
     }
-    .attribution-footer a { color: #94a3b8; text-decoration: none; }
-    .attribution-footer a:hover { color: var(--gold); text-decoration: underline; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
   </style>
 </head>
 <body>
-  <header id="practiceTopbar" class="topbar">
+  <header class="topbar">
     <div class="brand">
       <span class="brand-dot"></span>
       <span class="brand-title">AI 对抗竞技场 · 离线练习与自检器</span>
-      <span class="offline-pill">100% 本地零流量</span>
+      <span class="offline-pill">本地运行，零流量</span>
     </div>
     <div class="nav-group">
-      <button id="btnOpenSetup" class="btn-accent btn-xs">⚙ 配置与自检 (Esc)</button>
-      <button id="btnPauseToggle" class="btn-xs">⏯ 暂停</button>
-      <button id="btnDecToggle" class="btn-xs">👁 AI决策 (V)</button>
-      <button class="btn-xs" data-speed-idx="0">1×</button>
-      <button class="btn-xs" data-speed-idx="5">0.5×</button>
-      <button class="btn-xs" data-speed-idx="6">0.25×</button>
-      <span style="width:1px;height:18px;background:#334155;margin:0 2px"></span>
-      <button class="btn-doc btn-xs" data-doc="starter-prompt">官方初始提示词</button>
-      <button class="btn-doc btn-xs" data-doc="rules">赛程与规则</button>
-      <button class="btn-doc btn-xs" data-doc="code-spec">AI 代码规范</button>
-      <button class="btn-doc btn-xs" data-doc="guide">参赛指导手册</button>
+      <button id="btnOpenSetup" class="btn-accent btn-xs" type="button">配置与自检 (Esc)</button>
+      <button id="btnPauseToggle" class="btn-xs" type="button">暂停</button>
+      <button id="btnDecToggle" class="btn-xs" type="button">AI 决策 (V)</button>
+      <button id="btnXRayToggle" class="btn-xs tgl" type="button">弹道透视</button>
+      <div class="seg-mini" role="group" aria-label="播放速度">
+        <button class="btn-xs" type="button" data-speed-idx="0">1×</button>
+        <button class="btn-xs" type="button" data-speed-idx="5">0.5×</button>
+        <button class="btn-xs" type="button" data-speed-idx="6">0.25×</button>
+      </div>
+      <span class="vsep" aria-hidden="true"></span>
+      <button class="btn-doc btn-xs" type="button" data-doc="starter-prompt">初始提示词</button>
+      <button class="btn-doc btn-xs" type="button" data-doc="rules">赛程与规则</button>
+      <button class="btn-doc btn-xs" type="button" data-doc="code-spec">AI 代码规范</button>
+      <button class="btn-doc btn-xs" type="button" data-doc="guide">参赛手册</button>
     </div>
   </header>
 
   <canvas id="game" width="1100" height="835"></canvas>
 
+  <main id="practiceStage" class="is-idle">
+    <div class="ps-strip">
+      <div class="ps-meta">
+        <span id="psStage" class="ps-stage-tag">练习赛</span>
+        <span id="psClock">0:00.0</span>
+        <span id="psMeta" class="muted small"></span>
+        <span id="psSlow" class="ps-slow hidden"></span>
+      </div>
+      <span class="muted small">Esc 回到配置 · Shift+P 暂停 · [ / ] 慢放 · V 决策面板</span>
+    </div>
+    <div class="ps-canvas-card">
+      <canvas id="arenaCanvas" data-fit="parent" width="900" height="760"></canvas>
+      <div id="psBanner" class="ps-banner hidden"></div>
+      <div id="psPause" class="ps-veil hidden"><div>已暂停<small>Shift+P 或顶部「暂停」继续</small></div></div>
+    </div>
+    <aside class="ps-side">
+      <section class="ps-panel grow">
+        <div class="ps-panel-head"><h3>实时排行</h3><span class="muted small">胜局 · 击杀</span></div>
+        <div id="psTelList" class="tel-list"></div>
+      </section>
+      <section class="ps-panel">
+        <div class="ps-panel-head"><h3>战况播报</h3></div>
+        <div id="psFeed" class="feed"></div>
+      </section>
+    </aside>
+  </main>
+
+  <div id="psResults" class="hidden">
+    <div class="ps-results-card">
+      <h2 id="psResultsTitle">比赛结束</h2>
+      <div id="psResultsSub" class="muted small"></div>
+      <table>
+        <thead><tr><th>名次</th><th>坦克</th><th>胜局</th><th>击杀</th><th>阵亡</th></tr></thead>
+        <tbody id="psResultsBody"></tbody>
+      </table>
+      <div class="ps-results-actions">
+        <button id="btnBackSetup" class="btn-xs" type="button">返回配置 (Esc)</button>
+        <button id="btnRematch" class="btn-primary" type="button">再来一场 (Enter)</button>
+      </div>
+    </div>
+  </div>
+
   <div id="setupOverlay">
     <div class="setup-shell">
       <div class="setup-head">
         <div>
-          <h1>离线自检与原作者 11 AI 练兵沙盘（含最新 Fable v2）</h1>
-          <div class="muted small">战中按 <code>Esc</code> 回到此处 · <code>Shift+P</code> 暂停 · <code>[</code>/<code>]</code> 慢放 · <code>V</code> 开关 AI 实时决策面板</div>
+          <h1>离线练习场</h1>
+          <div class="muted small">内置原作者 11 个 AI（含最新 Fable v2）· 战中按 <code>Esc</code> 回到此处 · <code>Shift+P</code> 暂停 · <code>[</code>/<code>]</code> 慢放 · <code>V</code> 开关 AI 决策面板</div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center">
-          <button id="btnResumeMatch" class="btn-xs hidden">继续当前对局</button>
-          <button id="btnStartMatch" class="btn-primary">开始离线对战 ▶</button>
+        <div class="head-actions">
+          <button id="btnResumeMatch" class="btn-xs hidden" type="button">继续当前对局</button>
+          <button id="btnStartMatch" class="btn-primary" type="button">开始离线对战</button>
         </div>
       </div>
 
       <div class="setup-grid">
         <section class="subcard">
-          <h2>1. 上传本地算法 & 3 秒标准迷宫自检</h2>
-          <p class="muted small" style="margin:0 0 8px">完全对照正式比赛沙盒规则本地体检（512KB / 禁用联网与模块导入 / 带内墙迷宫 120 帧均帧 ≤ 8ms、稳态 ≤ 50ms / 13×11 大地图试跑）。通过后自动注册为独立定制 AI，<strong>绝不覆盖原作者 AI</strong>。</p>
+          <h2><span class="step-pill">1</span>上传本地算法，3 秒迷宫自检</h2>
+          <p class="muted small lede">完全对照正式比赛沙盒规则本地体检（512KB / 禁用联网与模块导入 / 带内墙迷宫 120 帧均帧 ≤ 8ms、稳态 ≤ 50ms / 13×11 大地图试跑）。通过后自动注册为独立定制 AI，<strong>绝不覆盖原作者 AI</strong>。</p>
           <div id="dropZone" class="drop-zone">
             <p><strong>拖拽或选择你的坦克脚本（.js）</strong></p>
             <p class="muted small">支持 TT.registerAI / module.exports / export default / act(obs, state) · 可多次上传对比</p>
@@ -1279,13 +1495,13 @@ function buildHtml() {
           </div>
           <div id="preflightResult" class="preflight-box hidden"></div>
           <div>
-            <div class="small" style="font-weight:700;margin-bottom:4px">已载入的本地自测 AI：</div>
+            <div class="list-label">已载入的本地自测 AI</div>
             <div id="customAiList" class="custom-list"></div>
           </div>
         </section>
 
         <section class="subcard">
-          <h2>2. 原作者形式对战编队（内置全部 11 个原作者 AI 源码）</h2>
+          <h2><span class="step-pill">2</span>对战编队</h2>
           <div class="presets-row">
             <span class="muted small">快捷开局：</span>
             <button type="button" class="btn-xs" data-preset="duel_fable">1v1 单挑 Fable</button>
@@ -1347,7 +1563,7 @@ function buildHtml() {
     <div class="modal-card">
       <div class="modal-head">
         <h3 id="docModalTitle">文档</h3>
-        <div style="display:flex;gap:8px;align-items:center">
+        <div class="head-actions">
           <button id="btnCopyDoc" class="btn-accent btn-xs">一键复制全文</button>
           <button id="btnCloseDoc" class="btn-xs">关闭</button>
         </div>
@@ -1356,7 +1572,7 @@ function buildHtml() {
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script>
 ${patchedGame}
@@ -1365,7 +1581,9 @@ ${patchedGame}
 ${embeddedAIs}
   </script>
   <script>
+${arenaRenderer}
 ${appScript}
+${arenaBridge}
   </script>
 </body>
 </html>

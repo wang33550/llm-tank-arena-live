@@ -2,16 +2,16 @@
   'use strict';
 
   const FALLBACK_WEAPON_META = {
-    Default:       { label: '标准炮',   short: '标准',   color: '#94a3b8' },
-    GatlingGun:    { label: '加特林',   short: '加特林', color: '#fbbf24' },
-    Tribullet:     { label: '三联散射', short: '三散',   color: '#38bdf8' },
-    FragBomb:      { label: '高爆破片', short: '破片',   color: '#fb7185' },
-    HomingMissile: { label: '追踪导弹', short: '追踪',   color: '#f97316' },
-    RCMissile:     { label: '遥控导弹', short: '遥控',   color: '#22d3ee' },
-    Mines:         { label: '战术地雷', short: '地雷',   color: '#a3e635' },
-    WallBreaker:   { label: '破墙钻头', short: '拆墙',   color: '#cbd5e1' },
-    DeathRay:      { label: '死亡射线', short: '死光',   color: '#e879f9' },
-    Laser:         { label: '激光瞄准', short: '激光',   color: '#f43f5e' },
+    Default:       { label: '标准炮',   short: '标准',   color: '#9a9a9e' },
+    GatlingGun:    { label: '加特林',   short: '加特林', color: '#f0a43a' },
+    Tribullet:     { label: '三联散射', short: '三散',   color: '#4aa8d8' },
+    FragBomb:      { label: '高爆破片', short: '破片',   color: '#ee7a73' },
+    HomingMissile: { label: '追踪导弹', short: '追踪',   color: '#f08a3a' },
+    RCMissile:     { label: '遥控导弹', short: '遥控',   color: '#6fd3e0' },
+    Mines:         { label: '战术地雷', short: '地雷',   color: '#8fd16a' },
+    WallBreaker:   { label: '破墙钻头', short: '拆墙',   color: '#c9c9cd' },
+    DeathRay:      { label: '死亡射线', short: '死光',   color: '#d07be8' },
+    Laser:         { label: '激光瞄准', short: '激光',   color: '#e5534b' },
   };
 
   function getWeaponMeta() {
@@ -160,40 +160,40 @@
     const tStr = Number(ev.t || 0).toFixed(1);
 
     if (ev.type === 'pickup') {
-      const wInfo = wMeta[ev.weapon] || { label: ev.weapon, color: '#38bdf8' };
-      const text = `🎁 ${nameOf(ev.seatId)} 拾取【${wInfo.label}】`;
+      const wInfo = wMeta[ev.weapon] || { label: ev.weapon, color: '#4aa8d8' };
+      const text = `${nameOf(ev.seatId)} 拾取【${wInfo.label}】`;
       return { t: ev.t, tStr, kind: 'pickup', css: 'feed-pickup', color: wInfo.color, text, highlight: `${nameOf(ev.seatId)} 夺得【${wInfo.label}】` };
     }
     if (ev.type === 'graze') {
-      const text = `⚡ ${nameOf(ev.seatId)} 极限擦弹 ${ev.minPx}px`;
-      return { t: ev.t, tStr, kind: 'graze', css: 'feed-graze', color: '#fbbf24', text, highlight: text };
+      const text = `${nameOf(ev.seatId)} 极限擦弹 ${ev.minPx}px`;
+      return { t: ev.t, tStr, kind: 'graze', css: 'feed-graze', color: '#f0a43a', text, highlight: text };
     }
     if (ev.type === 'clutch') {
       const s1 = nameOf(ev.survivors?.[0]);
       const s2 = nameOf(ev.survivors?.[1]);
-      const text = `🔥 决胜残局 1v1：${s1} vs ${s2}`;
-      return { t: ev.t, tStr, kind: 'clutch', css: 'feed-clutch', color: '#f97316', text, highlight: text };
+      const text = `决胜残局 1v1：${s1} vs ${s2}`;
+      return { t: ev.t, tStr, kind: 'clutch', css: 'feed-clutch', color: '#f08a3a', text, highlight: text };
     }
     if (ev.type === 'wallbreak') {
-      const text = `🧱 ${nameOf(ev.seatId)} 破墙开通新通道`;
-      return { t: ev.t, tStr, kind: 'wallbreak', css: 'feed-wallbreak', color: '#38bdf8', text, highlight: '' };
+      const text = `${nameOf(ev.seatId)} 破墙开通新通道`;
+      return { t: ev.t, tStr, kind: 'wallbreak', css: 'feed-wallbreak', color: '#4aa8d8', text, highlight: '' };
     }
     if (ev.type === 'overtime') {
-      const text = `⚡ 拖入平局！剩余 ${ev.survivors?.length || 2} 辆坦克进入 ${ev.cols}×${ev.rows} 高爆缩圈加时赛！`;
-      return { t: ev.t, tStr, kind: 'overtime', css: 'feed-overtime', color: '#f43f5e', text, highlight: text };
+      const text = `拖入平局，剩余 ${ev.survivors?.length || 2} 辆坦克进入 ${ev.cols}×${ev.rows} 高爆缩圈加时赛`;
+      return { t: ev.t, tStr, kind: 'overtime', css: 'feed-overtime', color: '#e5534b', text, highlight: text };
     }
 
     const vName = nameOf(ev.victim);
     const kName = ev.killer ? nameOf(ev.killer) : '';
     const text = ev.self
-      ? `💀 ${vName} ${ev.how || '意外自毁'}`
-      : `🎯 ${kName} 击败 ${vName}（${ev.how}）`;
+      ? `${vName} ${ev.how || '意外自毁'}`
+      : `${kName} 击败 ${vName}（${ev.how}）`;
     return {
       t: ev.t,
       tStr,
       kind: ev.self ? 'suicide' : 'kill',
       css: ev.self ? 'feed-suicide' : 'feed-kill',
-      color: ev.self ? '#f43f5e' : '#ec4899',
+      color: ev.self ? '#e5534b' : '#e0679a',
       text,
       highlight: text,
     };
@@ -341,6 +341,14 @@
     return out + '…';
   }
 
+  // Video palette — mirrors the site's graphite / lime tokens (styles.css :root)
+  const VC = {
+    page: '#0e0e0f', rail: '#161617', panel: '#1b1b1d', card: '#232325', chip: '#2a2a2d', inset: '#141415',
+    line: 'rgba(255, 255, 255, 0.07)', text1: '#f2f2f2', text2: '#a1a1a6', text3: '#85858b',
+    accent: '#e8f5a3', accentInk: '#141410', orange: '#f0a43a', red: '#e5534b', blue: '#4aa8d8',
+    font: '"Inter", -apple-system, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+  };
+
   function drawCompositeVideoFrame(outCtx, gameCanvas, snap) {
     const W = 1280;
     const H = 720;
@@ -351,40 +359,38 @@
     const dur = Number(header.durationSec || snap.durationSec || 0).toFixed(1);
     const curT = Number(frame.t || 0).toFixed(1);
 
-    outCtx.fillStyle = '#050811';
+    outCtx.fillStyle = VC.page;
     outCtx.fillRect(0, 0, W, H);
 
-    // Top Header Bar (1280 x 52)
-    outCtx.fillStyle = '#090e1c';
+    // Top Header Bar (1280 x 50)
+    outCtx.fillStyle = VC.rail;
     outCtx.fillRect(0, 0, W, 50);
-    outCtx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
-    outCtx.lineWidth = 1.5;
-    outCtx.beginPath();
-    outCtx.moveTo(0, 50);
-    outCtx.lineTo(W, 50);
-    outCtx.stroke();
+    outCtx.fillStyle = VC.line;
+    outCtx.fillRect(0, 50, W, 1);
 
-    outCtx.fillStyle = '#fbbf24';
-    outCtx.font = '800 17px "Segoe UI", "PingFang SC", sans-serif';
+    outCtx.fillStyle = VC.accent;
+    outCtx.beginPath(); outCtx.arc(26, 25, 5, 0, Math.PI * 2); outCtx.fill();
+    outCtx.fillStyle = VC.text1;
+    outCtx.font = `650 17px ${VC.font}`;
     outCtx.textAlign = 'left';
     outCtx.textBaseline = 'middle';
     const roomPart = snap.roomCode ? ` · 房间 ${snap.roomCode}` : '';
-    outCtx.fillText(`AI 对抗竞技场${roomPart} · 第 ${header.roundNo || 1} 轮 第 ${header.gameNo || 1} 局`, 18, 25);
+    outCtx.fillText(`AI 对抗竞技场${roomPart} · 第 ${header.roundNo || 1} 轮 第 ${header.gameNo || 1} 局`, 40, 25);
 
-    outCtx.fillStyle = '#cbd5e1';
-    outCtx.font = '700 14px monospace';
+    outCtx.fillStyle = VC.text2;
+    outCtx.font = `600 14px ${VC.font}`;
     outCtx.textAlign = 'right';
-    const otFlag = frame?.isOvertime ? '⚡加时 ' : '';
+    const otFlag = frame?.isOvertime ? '加时 ' : '';
     const dCols = frame?.activeCols || header.cols || 9;
     const dRows = frame?.activeRows || header.rows || 9;
     outCtx.fillText(`${otFlag}Seed #${header.seed || 0} · ${dCols}×${dRows} · ${curT}s / ${dur}s`, W - 18, 25);
 
     // Left Arena Canvas (740 x 656)
     outCtx.save();
-    outCtx.fillStyle = '#04070f';
-    outCtx.strokeStyle = '#1e293b';
-    outCtx.lineWidth = 1.5;
-    roundBox(outCtx, 12, 58, 740, 656, 10);
+    outCtx.fillStyle = VC.inset;
+    outCtx.strokeStyle = VC.line;
+    outCtx.lineWidth = 1;
+    roundBox(outCtx, 12, 58, 740, 656, 16);
     outCtx.fill();
     outCtx.stroke();
     outCtx.clip();
@@ -394,25 +400,22 @@
 
     // Highlight Toast / Winner Banner inside arena area
     if (snap.winnerBanner) {
-      outCtx.fillStyle = 'rgba(5, 8, 17, 0.94)';
-      outCtx.strokeStyle = '#fbbf24';
-      outCtx.lineWidth = 2;
-      roundBox(outCtx, 102, 636, 560, 48, 10);
+      outCtx.fillStyle = 'rgba(62, 45, 22, 0.95)';
+      roundBox(outCtx, 102, 636, 560, 48, 14);
       outCtx.fill();
-      outCtx.stroke();
-      outCtx.fillStyle = '#fef3c7';
-      outCtx.font = '800 16px "Segoe UI", "PingFang SC", sans-serif';
+      outCtx.fillStyle = '#f6d7a6';
+      outCtx.font = `650 16px ${VC.font}`;
       outCtx.textAlign = 'center';
       outCtx.fillText(clipText(outCtx, snap.winnerBanner, 530), 382, 660);
     } else if (snap.highlightText) {
-      outCtx.fillStyle = 'rgba(6, 10, 20, 0.92)';
-      outCtx.strokeStyle = snap.highlightColor || '#fbbf24';
-      outCtx.lineWidth = 1.6;
-      roundBox(outCtx, 142, 650, 480, 38, 8);
+      outCtx.fillStyle = 'rgba(27, 27, 29, 0.94)';
+      outCtx.strokeStyle = snap.highlightColor || VC.orange;
+      outCtx.lineWidth = 1.2;
+      roundBox(outCtx, 142, 650, 480, 38, 12);
       outCtx.fill();
       outCtx.stroke();
-      outCtx.fillStyle = '#f8fafc';
-      outCtx.font = '700 14px "Segoe UI", "PingFang SC", sans-serif';
+      outCtx.fillStyle = VC.text1;
+      outCtx.font = `600 14px ${VC.font}`;
       outCtx.textAlign = 'center';
       outCtx.fillText(clipText(outCtx, snap.highlightText, 452), 382, 669);
     }
@@ -421,19 +424,19 @@
     // Right Top Card: Ranked Leaderboard + Telemetry (504 x 388)
     const rx = 764;
     const rw = 504;
-    outCtx.fillStyle = '#090e1c';
-    outCtx.strokeStyle = '#1e293b';
-    outCtx.lineWidth = 1.5;
-    roundBox(outCtx, rx, 58, rw, 388, 10);
+    outCtx.fillStyle = VC.panel;
+    outCtx.strokeStyle = VC.line;
+    outCtx.lineWidth = 1;
+    roundBox(outCtx, rx, 58, rw, 388, 16);
     outCtx.fill();
     outCtx.stroke();
 
-    outCtx.fillStyle = '#f8fafc';
-    outCtx.font = '800 14px "Segoe UI", "PingFang SC", sans-serif';
+    outCtx.fillStyle = VC.text1;
+    outCtx.font = `600 14px ${VC.font}`;
     outCtx.textAlign = 'left';
     outCtx.fillText('实时排行与动作遥测', rx + 14, 78);
-    outCtx.fillStyle = '#94a3b8';
-    outCtx.font = '600 11.5px "Segoe UI", "PingFang SC", sans-serif';
+    outCtx.fillStyle = VC.text2;
+    outCtx.font = `500 11.5px ${VC.font}`;
     outCtx.textAlign = 'right';
     outCtx.fillText(snap.sortMode === 'game' ? '按本局分排序' : '按总积分排序', rx + rw - 14, 78);
 
@@ -444,19 +447,16 @@
       const r = ranked[i];
       const ry = 94 + i * rowH;
       const alive = r.alive;
-      outCtx.fillStyle = alive ? '#060a14' : 'rgba(15, 10, 18, 0.72)';
-      outCtx.strokeStyle = alive ? '#1e293b' : 'rgba(244, 63, 94, 0.35)';
-      outCtx.lineWidth = 1;
-      roundBox(outCtx, rx + 10, ry, rw - 20, rowH - 4, 6);
+      outCtx.fillStyle = alive ? VC.card : 'rgba(35, 35, 37, 0.55)';
+      roundBox(outCtx, rx + 10, ry, rw - 20, rowH - 4, 10);
       outCtx.fill();
-      outCtx.stroke();
 
       // Rank badge
-      outCtx.fillStyle = i === 0 ? 'rgba(251,191,36,0.22)' : '#1e293b';
-      roundBox(outCtx, rx + 16, ry + 5, 28, 17, 4);
+      outCtx.fillStyle = i === 0 ? VC.accent : (i === 1 ? '#d9d9db' : (i === 2 ? 'rgba(240,164,58,0.22)' : VC.chip));
+      roundBox(outCtx, rx + 16, ry + 5, 28, 17, 5);
       outCtx.fill();
-      outCtx.fillStyle = i === 0 ? '#fbbf24' : '#e2e8f0';
-      outCtx.font = '800 11px monospace';
+      outCtx.fillStyle = i === 0 ? VC.accentInk : (i === 1 ? '#111111' : (i === 2 ? VC.orange : VC.text2));
+      outCtx.font = `700 11px ${VC.font}`;
       outCtx.textAlign = 'center';
       outCtx.fillText(`#${i + 1}`, rx + 30, ry + 13.5);
 
@@ -466,65 +466,65 @@
       outCtx.fill();
 
       // Tank name
-      outCtx.fillStyle = alive ? '#f8fafc' : '#94a3b8';
-      outCtx.font = '700 12px "Segoe UI", "PingFang SC", sans-serif';
+      outCtx.fillStyle = alive ? VC.text1 : VC.text3;
+      outCtx.font = `600 12px ${VC.font}`;
       outCtx.textAlign = 'left';
       outCtx.fillText(clipText(outCtx, r.tankName || `#${r.seatId}`, 115), rx + 65, ry + 13.5);
 
       // Weapon badge
       const t = r.tank;
       const wKey = alive && t ? (t.weapon || 'Default') : 'DEAD';
-      const wInfo = wKey === 'DEAD' ? { short: '阵亡', color: '#fda4af' } : (wMeta[wKey] || { short: wKey, color: '#cbd5e1' });
+      const wInfo = wKey === 'DEAD' ? { short: '阵亡', color: '#ee7a73' } : (wMeta[wKey] || { short: wKey, color: VC.text2 });
       outCtx.fillStyle = wInfo.color;
-      outCtx.font = '700 10.5px "Segoe UI", "PingFang SC", sans-serif';
+      outCtx.font = `600 10.5px ${VC.font}`;
       outCtx.fillText(`[${wInfo.short}]`, rx + 186, ry + 13.5);
 
       // Score + kills/action on right
       const gSign = r.gameScore >= 0 ? '+' : '';
-      outCtx.fillStyle = '#fbbf24';
-      outCtx.font = '700 11.5px monospace';
+      outCtx.fillStyle = VC.text1;
+      outCtx.font = `650 11.5px ${VC.font}`;
       outCtx.textAlign = 'right';
       outCtx.fillText(`总${r.totalScore} · 局${gSign}${r.gameScore}`, rx + rw - 18, ry + 12.5);
 
       if (alive) {
         const danger = t ? Math.round(t.danger || 0) : 0;
         const keys = t ? (t.keys | 0) : 0;
-        const glyphs = ['▲', '▼', '◄', '►', '●'];
+        const glyphs = ['↑', '↓', '←', '→', '●'];
         const bits = [1, 2, 4, 8, 16];
         let gx = rx + 245;
-        outCtx.font = '700 10px monospace';
+        outCtx.font = `700 10px ${VC.font}`;
         outCtx.textAlign = 'left';
         for (let b = 0; b < 5; b++) {
           const on = (keys & bits[b]) !== 0;
-          outCtx.fillStyle = on ? (b === 4 ? '#fb7185' : '#38bdf8') : '#334155';
+          outCtx.fillStyle = on ? (b === 4 ? VC.red : VC.blue) : '#3a3a3d';
           outCtx.fillText(glyphs[b], gx, ry + 26);
           gx += 12;
         }
-        outCtx.fillStyle = '#94a3b8';
-        outCtx.font = '600 10.5px "Segoe UI", "PingFang SC", sans-serif';
+        outCtx.fillStyle = VC.text2;
+        outCtx.font = `500 10.5px ${VC.font}`;
         outCtx.fillText(`${r.kills}杀 危${danger}% ${clipText(outCtx, decodeManeuver(keys), 90)}`, rx + 312, ry + 26);
       } else {
         const deathTime = r.deathEv ? `@${Number(r.deathEv.t).toFixed(1)}s` : '';
         const deathHow = r.deathEv ? (r.deathEv.how || '阵亡') : '阵亡';
-        outCtx.fillStyle = '#fda4af';
-        outCtx.font = '600 10.5px "Segoe UI", "PingFang SC", sans-serif';
+        outCtx.fillStyle = '#ee7a73';
+        outCtx.font = `500 10.5px ${VC.font}`;
         outCtx.textAlign = 'right';
-        outCtx.fillText(clipText(outCtx, `💀 ${deathTime} ${deathHow}`, 210), rx + rw - 18, ry + 26);
+        outCtx.fillText(clipText(outCtx, ['阵亡', deathTime, deathHow !== '阵亡' ? deathHow : ''].filter(Boolean).join(' '), 210), rx + rw - 18, ry + 26);
       }
     }
 
     // Right Bottom Card: Kill & Pickup Event Feed (504 x 238)
     const fy = 454;
     const fh = 236;
-    outCtx.fillStyle = '#090e1c';
-    outCtx.strokeStyle = '#1e293b';
-    outCtx.lineWidth = 1.5;
-    roundBox(outCtx, rx, fy, rw, fh, 10);
+    outCtx.fillStyle = VC.panel;
+    outCtx.strokeStyle = VC.line;
+    outCtx.lineWidth = 1;
+    roundBox(outCtx, rx, fy, rw, fh, 16);
     outCtx.fill();
     outCtx.stroke();
 
-    outCtx.fillStyle = '#f8fafc';
-    outCtx.font = '800 14px "Segoe UI", "PingFang SC", sans-serif';
+    outCtx.fillStyle = VC.text1;
+    outCtx.font = `600 14px ${VC.font}`;
     outCtx.textAlign = 'left';
     outCtx.fillText('实时战况播报', rx + 14, fy + 20);
 
@@ -532,20 +532,21 @@
     for (let i = 0; i < recent.length; i++) {
       const ev = recent[i];
       const ey = fy + 38 + i * 27;
-      outCtx.fillStyle = '#060a14';
-      roundBox(outCtx, rx + 12, ey, rw - 24, 23, 5);
+      outCtx.fillStyle = VC.card;
+      roundBox(outCtx, rx + 12, ey, rw - 24, 23, 8);
       outCtx.fill();
-      outCtx.fillStyle = ev.color || '#ec4899';
-      outCtx.fillRect(rx + 12, ey + 2, 3, 19);
-      outCtx.fillStyle = '#e2e8f0';
-      outCtx.font = '600 11.5px "Segoe UI", "PingFang SC", sans-serif';
+      outCtx.fillStyle = ev.color || '#e0679a';
+      roundBox(outCtx, rx + 17, ey + 5, 3, 13, 1.5);
+      outCtx.fill();
+      outCtx.fillStyle = VC.text1;
+      outCtx.font = `500 11.5px ${VC.font}`;
       outCtx.textAlign = 'left';
-      outCtx.fillText(clipText(outCtx, `[${ev.tStr}s] ${ev.text}`, rw - 44), rx + 21, ey + 11.5);
+      outCtx.fillText(clipText(outCtx, `[${ev.tStr}s] ${ev.text}`, rw - 50), rx + 27, ey + 11.5);
     }
 
     // Section 7(b) attribution bar under right panel
-    outCtx.fillStyle = '#64748b';
-    outCtx.font = '600 10.5px "Segoe UI", sans-serif';
+    outCtx.fillStyle = VC.text3;
+    outCtx.font = `500 10.5px ${VC.font}`;
     outCtx.textAlign = 'center';
     outCtx.fillText('Original Project: LLM Tank Arena · Original Author: ch126 · Douyin: 20989472016 · GPL-3.0', rx + rw / 2, 704);
   }
@@ -653,7 +654,7 @@
       const killFeedSoFar = [];
       const feedFormatted = [];
       let highlightText = '';
-      let highlightColor = '#fbbf24';
+      let highlightColor = '#f0a43a';
       let highlightUntilSec = -1;
 
       const winRow = (pack.standings || []).find(s => s.won);
@@ -661,7 +662,7 @@
       const endBannerText = header.timedOut
         ? `第 ${header.gameNo} 局到达时限（平局）`
         : winPlayer
-          ? `${header.overtime ? '⚡ 加时决胜者' : `第 ${header.gameNo} 局胜者`}：${winPlayer.tankName}（+${winRow.score} 分）`
+          ? `${header.overtime ? '加时决胜者' : `第 ${header.gameNo} 局胜者`}：${winPlayer.tankName}（+${winRow.score} 分）`
           : `第 ${header.gameNo} 局同归于尽平局`;
 
       const prevXRay = window.ArenaRenderer?.getXRay?.() || false;
@@ -694,7 +695,7 @@
           if (ev[1] === 'boom') {
             window.ArenaRenderer?.spawnBurst(ev[2], ev[3], seatColorCss(header, ev[4]), true);
           } else if (ev[1] === 'pickup') {
-            window.ArenaRenderer?.spawnBurst(ev[2], ev[3], '#38bdf8', false);
+            window.ArenaRenderer?.spawnBurst(ev[2], ev[3], '#4aa8d8', false);
           }
         }
         while (eventCursor < eventsAll.length && eventsAll[eventCursor].t <= interp.t) {
@@ -704,7 +705,7 @@
           feedFormatted.push(fmt);
           if (fmt.highlight) {
             highlightText = fmt.highlight;
-            highlightColor = fmt.color || '#fbbf24';
+            highlightColor = fmt.color || '#f0a43a';
             highlightUntilSec = elapsedSec + 1.8;
           }
         }
@@ -842,7 +843,6 @@
   const st = {
     pack: null,
     header: null,
-    frame: null,
     unpacked: [],
     sfxCursor: 0,
     eventCursor: 0,
@@ -866,19 +866,10 @@
     activeVideo: null,
   };
 
-  let resizeRaf = null;
-  window.addEventListener('resize', () => {
-    if (resizeRaf != null) return;
-    resizeRaf = requestAnimationFrame(() => {
-      resizeRaf = null;
-      if (st.header && st.frame) window.renderArenaCanvas($('arenaCanvas'), st.header, st.frame, 0);
-    });
-  });
-
   function toast(msg, isErr) {
     const el = $('toast');
     el.textContent = msg;
-    el.style.borderColor = isErr ? '#f43f5e' : '#38bdf8';
+    el.classList.toggle('is-err', !!isErr);
     el.classList.remove('hidden');
     clearTimeout(toast._t);
     toast._t = setTimeout(() => el.classList.add('hidden'), 3600);
@@ -964,14 +955,14 @@
       const rCols = rounds.map(r => '<th>R' + r.roundNo + '</th>').join('');
       const rows = (BUNDLE.standings || []).map(row => {
         const rs = rounds.map(r => '<td>' + (row.roundScores?.[r.roundNo] ?? 0) + '</td>').join('');
-        return '<tr><td><strong>#' + row.overallRank + '</strong></td><td>' + esc(row.nickname) + '</td><td><strong>' + esc(row.tankName) + '</strong></td><td>' + esc(row.baseModel) + '</td><td>v' + row.version + '</td><td><strong style="color:#fbbf24">' + row.totalScore + '</strong></td>' + rs + '<td>' + row.kills + ' / ' + row.deaths + ' / ' + row.suicides + '</td><td>' + row.wins + '</td><td>' + row.avgMs + ' ms</td></tr>';
+        return '<tr><td><strong>#' + row.overallRank + '</strong></td><td>' + esc(row.nickname) + '</td><td><strong>' + esc(row.tankName) + '</strong></td><td>' + esc(row.baseModel) + '</td><td>v' + row.version + '</td><td><strong style="color:#f0a43a">' + row.totalScore + '</strong></td>' + rs + '<td>' + row.kills + ' / ' + row.deaths + ' / ' + row.suicides + '</td><td>' + row.wins + '</td><td>' + row.avgMs + ' ms</td></tr>';
       }).join('');
       body.innerHTML = '<div class="table-wrap"><table class="score-table"><thead><tr><th>排名</th><th>共创者</th><th>坦克名</th><th>基座</th><th>版本</th><th>总积分</th>' + rCols + '<th>杀/死/自杀</th><th>吃鸡</th><th>均帧耗时</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
     } else {
       const rObj = rounds.find(r => r.roundNo === st.standingsTab);
       if (!rObj) { body.innerHTML = '<p class="muted">暂无该轮数据</p>'; return; }
       const rRows = computeSingleRoundRows(rObj);
-      const tRows = rRows.map(r => '<tr><td><strong>#' + r.rank + '</strong></td><td>' + esc(r.nickname) + '</td><td><strong>' + esc(r.tankName) + '</strong></td><td>' + esc(r.baseModel) + '</td><td><strong style="color:#fbbf24">' + r.score + '</strong></td><td>' + r.kills + ' / ' + r.deaths + ' / ' + r.suicides + '</td><td>' + r.avgSurv + 's (' + r.survPct + '%)</td><td>' + r.wins + '</td></tr>').join('');
+      const tRows = rRows.map(r => '<tr><td><strong>#' + r.rank + '</strong></td><td>' + esc(r.nickname) + '</td><td><strong>' + esc(r.tankName) + '</strong></td><td>' + esc(r.baseModel) + '</td><td><strong style="color:#f0a43a">' + r.score + '</strong></td><td>' + r.kills + ' / ' + r.deaths + ' / ' + r.suicides + '</td><td>' + r.avgSurv + 's (' + r.survPct + '%)</td><td>' + r.wins + '</td></tr>').join('');
       const pName = sid => {
         const found = (BUNDLE.standings || []).find(s => s.seatId === sid);
         return found ? found.tankName : '#' + sid;
@@ -981,10 +972,10 @@
         const hasPack = REPLAY_MAP.has(key);
         const winTxt = g.timedOut ? '超时平局' : g.winnerId ? esc(pName(g.winnerId)) : '平局';
         const top3 = (g.standings || []).slice().sort((a, b) => b.score - a.score).slice(0, 4).map(s => esc(pName(s.seatId)) + ':' + s.score).join(' · ');
-        const ops = hasPack ? '<button class="btn-xs play-inline" data-r="' + rObj.roundNo + '" data-g="' + g.gameNo + '">▶ 播放</button> <button class="btn-xs vid-inline" data-r="' + rObj.roundNo + '" data-g="' + g.gameNo + '">🎥 视频</button>' : '<span class="muted small">未缓存</span>';
+        const ops = hasPack ? '<button class="btn-xs play-inline" data-r="' + rObj.roundNo + '" data-g="' + g.gameNo + '">播放</button> <button class="btn-xs vid-inline" data-r="' + rObj.roundNo + '" data-g="' + g.gameNo + '">录屏</button>' : '<span class="muted small">未缓存</span>';
         return '<tr><td>R' + rObj.roundNo + '-G' + g.gameNo + '</td><td>#' + g.seed + '</td><td>' + g.cols + '×' + g.rows + '</td><td>' + g.durationSec + 's</td><td>' + winTxt + '</td><td class="muted small">' + top3 + '</td><td>' + ops + '</td></tr>';
       }).join('');
-      body.innerHTML = '<div class="table-wrap"><table class="score-table"><thead><tr><th>本轮名次</th><th>共创者</th><th>坦克名</th><th>基座</th><th>本轮得分</th><th>杀/死/自杀</th><th>均存活</th><th>吃鸡</th></tr></thead><tbody>' + tRows + '</tbody></table></div><h4 style="margin:14px 0 8px;color:#cbd5e1">第 ' + rObj.roundNo + ' 轮逐局明细（倍率 ' + rObj.weight + '×）</h4><div class="table-wrap"><table class="score-table"><thead><tr><th>局号</th><th>Seed</th><th>地图</th><th>时长</th><th>胜者</th><th>高分前四</th><th>离线操作</th></tr></thead><tbody>' + gRows + '</tbody></table></div>';
+      body.innerHTML = '<div class="table-wrap"><table class="score-table"><thead><tr><th>本轮名次</th><th>共创者</th><th>坦克名</th><th>基座</th><th>本轮得分</th><th>杀/死/自杀</th><th>均存活</th><th>吃鸡</th></tr></thead><tbody>' + tRows + '</tbody></table></div><h4 style="margin:14px 0 8px;color:#c9c9cd">第 ' + rObj.roundNo + ' 轮逐局明细（倍率 ' + rObj.weight + '×）</h4><div class="table-wrap"><table class="score-table"><thead><tr><th>局号</th><th>Seed</th><th>地图</th><th>时长</th><th>胜者</th><th>高分前四</th><th>离线操作</th></tr></thead><tbody>' + gRows + '</tbody></table></div>';
       body.querySelectorAll('.play-inline').forEach(b => {
         b.onclick = () => { $('gameSelect').value = b.dataset.r + ':' + b.dataset.g; loadGame(Number(b.dataset.r), Number(b.dataset.g)); window.scrollTo({ top: 0, behavior: 'smooth' }); };
       });
@@ -1010,7 +1001,7 @@
       if (silent) continue;
       window.ArenaAudio?.play(ev[1]);
       if (ev[1] === 'boom') window.ArenaRenderer?.spawnBurst(ev[2], ev[3], EX.seatColorCss(h, ev[4]), true);
-      else if (ev[1] === 'pickup') window.ArenaRenderer?.spawnBurst(ev[2], ev[3], '#38bdf8', false);
+      else if (ev[1] === 'pickup') window.ArenaRenderer?.spawnBurst(ev[2], ev[3], '#4aa8d8', false);
     }
     const evList = Array.isArray(st.pack.events) && st.pack.events.length ? st.pack.events : (st.pack.killFeed || []).map(k => ({ type: 'kill', ...k }));
     let changed = false;
@@ -1028,8 +1019,8 @@
   function renderTelemetry(frame) {
     const h = st.header;
     if (!frame || !h) return;
-    $('clockLabel').textContent = (st.isOvertime ? '⚡加时 ' : '') + frame.t.toFixed(1) + 's / ' + (h.durationSec || 0).toFixed(1) + 's';
-    $('metaSeed').textContent = 'Seed #' + (h.seed || 0) + ' · ' + (st.isOvertime ? '⚡加时 ' : '') + (st.activeCols || h.cols || 9) + '×' + (st.activeRows || h.rows || 9);
+    $('clockLabel').textContent = (st.isOvertime ? '加时 ' : '') + frame.t.toFixed(1) + 's / ' + (h.durationSec || 0).toFixed(1) + 's';
+    $('metaSeed').textContent = 'Seed #' + (h.seed || 0) + ' · ' + (st.isOvertime ? '加时 ' : '') + (st.activeCols || h.cols || 9) + '×' + (st.activeRows || h.rows || 9);
     const baseMap = Object.fromEntries((BUNDLE.standings || []).map(s => [s.seatId, s.totalScore]));
     const ranked = EX.computeLiveStandings(h, frame, st.killFeed, baseMap, st.sortMode);
     const wMeta = window.ArenaRenderer?.WEAPON_META || {};
@@ -1037,12 +1028,12 @@
       const t = r.tank;
       const alive = r.alive;
       const wKey = alive && t ? (t.weapon || 'Default') : 'DEAD';
-      const wInfo = wKey === 'DEAD' ? { label: '已阵亡', color: '#fda4af' } : (wMeta[wKey] || { label: wKey, color: '#cbd5e1' });
+      const wInfo = wKey === 'DEAD' ? { label: '已阵亡', color: '#f2938d' } : (wMeta[wKey] || { label: wKey, color: '#c9c9cd' });
       const danger = alive && t ? Math.round(t.danger || 0) : 0;
-      const dCol = danger >= 75 ? '#f43f5e' : danger >= 40 ? '#fbbf24' : '#34d399';
+      const dCol = danger >= 75 ? '#e5534b' : danger >= 40 ? '#f0a43a' : '#5ed16a';
       const sub = alive
         ? (r.kills + ' 杀 · 危' + danger + '% · ' + esc(EX.decodeManeuver(t ? t.keys : 0)))
-        : ('💀 阵亡 @ ' + (r.deathEv ? r.deathEv.t.toFixed(1) + 's ' + esc(r.deathEv.how || '') : ''));
+        : ('阵亡 @ ' + (r.deathEv ? r.deathEv.t.toFixed(1) + 's ' + esc(r.deathEv.how || '') : ''));
       return '<div class="tel-item ' + (alive ? '' : 'dead') + '"><div class="tel-row"><span class="tel-name"><span class="rank-badge">#' + (i + 1) + '</span><i class="swatch" style="background:' + EX.seatColorCss(h, r.seatId) + '"></i><span>' + esc(r.tankName) + '</span><span class="wpn-pill" style="color:' + wInfo.color + ';border-color:' + wInfo.color + '">' + esc(wInfo.label) + '</span></span><span class="tel-score">总 ' + r.totalScore + ' · 局 ' + (r.gameScore >= 0 ? '+' : '') + r.gameScore + '</span></div><div class="muted small">' + sub + '</div><div class="danger-track"><div class="danger-fill" style="width:' + danger + '%;background:' + dCol + '"></div></div></div>';
     }).join('');
   }
@@ -1066,7 +1057,6 @@
     st.anchorFrame = clamped;
     st.anchorMs = performance.now();
     const dec = { ...f, activeWalls: st.activeWalls, activeBoard: st.activeBoard, activeCols: st.activeCols, activeRows: st.activeRows, isOvertime: st.isOvertime, wallVer: st.wallVer };
-    st.frame = dec;
     window.renderArenaCanvas($('arenaCanvas'), st.header, dec, 1 / 60);
     renderTelemetry(dec);
     $('scrubber').max = String(maxIdx);
@@ -1076,7 +1066,7 @@
   function startRaf() {
     stopLoop();
     st.paused = false;
-    $('btnPlayPause').textContent = '⏸ 暂停';
+    $('btnPlayPause').textContent = '暂停';
     st.lastRafMs = performance.now();
     const step = now => {
       if (st.paused || !st.pack) return;
@@ -1094,7 +1084,6 @@
       if (interp) {
         processAtTime(interp.t, false);
         const dec = { ...interp, activeWalls: st.activeWalls, activeBoard: st.activeBoard, activeCols: st.activeCols, activeRows: st.activeRows, isOvertime: st.isOvertime, wallVer: st.wallVer };
-        st.frame = dec;
         window.renderArenaCanvas($('arenaCanvas'), st.header, dec, dt);
         renderTelemetry(dec);
         $('scrubber').max = String(maxIdx);
@@ -1102,7 +1091,7 @@
       }
       if (floatIdx >= maxIdx) {
         st.rafId = null;
-        $('btnPlayPause').textContent = '▶ 重播';
+        $('btnPlayPause').textContent = '重播';
         return;
       }
       st.rafId = requestAnimationFrame(step);
@@ -1116,7 +1105,6 @@
     stopLoop();
     st.pack = pack;
     st.header = pack.header;
-    st.frame = null;
     st.unpacked = new Array(pack.frames.length);
     st.sfxCursor = 0; st.eventCursor = 0; st.wallSnapCursor = 0;
     st.activeWalls = pack.header?.walls || null;
@@ -1137,7 +1125,7 @@
   function startVideoExport(pack) {
     if (!pack) return toast('请先选择一局有效录像', true);
     st.paused = true; stopLoop();
-    $('btnPlayPause').textContent = '▶ 继续';
+    $('btnPlayPause').textContent = '继续';
     $('videoModal').classList.remove('hidden');
     $('videoBarFill').style.width = '0%';
     $('videoStatus').textContent = '正在初始化编码器...';
@@ -1173,12 +1161,13 @@
       startRaf();
     } else {
       st.anchorFrame = Math.min(maxIdx, Math.floor(st.anchorFrame + ((performance.now() - st.anchorMs) / 1000) * (st.pack.fps || 30) * st.speed));
-      st.paused = true; stopLoop(); $('btnPlayPause').textContent = '▶ 继续';
+      st.paused = true; stopLoop(); $('btnPlayPause').textContent = '继续';
     }
   };
-  $('scrubber').oninput = e => { st.paused = true; stopLoop(); $('btnPlayPause').textContent = '▶ 继续'; seekTo(Number(e.target.value)); };
+  $('scrubber').oninput = e => { st.paused = true; stopLoop(); $('btnPlayPause').textContent = '继续'; seekTo(Number(e.target.value)); };
+  window.addEventListener('resize', () => { if (st.paused && st.pack) seekTo(Number($('scrubber').value)); });
   $('btnXRay').onclick = () => { const n = !(window.ArenaRenderer?.getXRay()); window.ArenaRenderer?.setXRay(n); $('btnXRay').classList.toggle('active', n); };
-  $('btnSound').onclick = () => { const m = !(window.ArenaAudio?.isMuted()); window.ArenaAudio?.setMuted(m); $('btnSound').textContent = m ? '🔇 静音' : '🔊 音效'; };
+  $('btnSound').onclick = () => { const m = !(window.ArenaAudio?.isMuted()); window.ArenaAudio?.setMuted(m); $('btnSound').classList.toggle('on', !m); };
   $('btnVideo').onclick = () => startVideoExport(st.pack);
   document.querySelectorAll('.spd-btn').forEach(b => {
     b.onclick = () => {
@@ -1213,88 +1202,113 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escHtml(title)}</title>
   <style>
-    :root{--bg:#050811;--panel:#0d1323;--border:#1e293b;--text:#e2e8f0;--muted:#94a3b8;--gold:#fbbf24;--cyan:#38bdf8;--red:#f43f5e}
-    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif}
-    .topbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:10px 18px;background:rgba(9,14,28,.95);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:20}
-    .wrap{max-width:1380px;margin:0 auto;padding:16px}
+    :root{color-scheme:dark;--bg:#0e0e0f;--rail:#161617;--panel:#1b1b1d;--card:#232325;--chip:#2a2a2d;--chip-h:#323236;--inset:#141415;--border:rgba(255,255,255,.06);--text:#f2f2f2;--muted:#a1a1a6;--dim:#85858b;--accent:#e8f5a3;--ink:#141410;--green:#5ed16a;--orange:#f0a43a;--red:#e5534b;--blue:#4aa8d8;--ease:cubic-bezier(.23,1,.32,1)}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+    :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .topbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:12px 16px 0;padding:8px 10px 8px 16px;background:var(--rail);border:1px solid var(--border);border-radius:999px;position:sticky;top:12px;z-index:20}
+    .tb-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .brand{display:inline-flex;align-items:center;gap:8px;font-weight:650;font-size:14px}.brand::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--accent)}
+    .wrap{max-width:1440px;margin:0 auto;padding:16px}
     .card,.grid>div{min-width:0}
-    .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px}
-    .btn-xs,.round-tab-btn{background:#111827;color:var(--text);border:1px solid #334155;border-radius:7px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer}
-    .btn-xs.active,.round-tab-btn.active{background:var(--gold);color:#050811;border-color:var(--gold)}
-    .btn-accent{background:var(--cyan);color:#050811;border:0;border-radius:7px;padding:6px 11px;font-size:12px;font-weight:800;cursor:pointer}
-    select{max-width:100%;background:#060a14;color:#f8fafc;border:1px solid #334155;border-radius:7px;padding:5px 10px;font-size:12.5px}
-    .grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,390px);gap:14px;align-items:start}
+    .card{background:var(--panel);border:1px solid var(--border);border-radius:20px;padding:18px}
+    .card h3{margin:0 0 12px;font-size:16px;font-weight:600}
+    .head-row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}.head-row h3{margin:0}
+    button{font:inherit}
+    .btn-xs,.round-tab-btn{display:inline-flex;align-items:center;gap:6px;height:30px;background:var(--chip);color:var(--text);border:0;border-radius:999px;padding:0 12px;font-size:12px;font-weight:500;cursor:pointer;transition:background-color .15s ease,transform .16s var(--ease)}
+    .btn-xs:active,.round-tab-btn:active,.btn-accent:active{transform:scale(.97)}
+    @media(hover:hover) and (pointer:fine){.btn-xs:not(.active):hover,.round-tab-btn:not(.active):hover{background:var(--chip-h)}}
+    .btn-xs.active,.round-tab-btn.active{background:var(--text);color:#111;font-weight:600}
+    .btn-accent{display:inline-flex;align-items:center;height:34px;background:var(--accent);color:var(--ink);border:0;border-radius:999px;padding:0 16px;font-size:12.5px;font-weight:600;cursor:pointer;transition:transform .16s var(--ease)}
+    .btn-danger{background:rgba(229,83,75,.14)!important;color:#f2938d!important}
+    .seg{display:inline-flex;gap:2px;padding:3px;background:var(--card);border:1px solid var(--border);border-radius:999px}.seg .btn-xs{height:26px;background:transparent;color:var(--muted)}.seg .btn-xs.active{background:var(--text);color:#111}
+    .tgl{position:relative;background:transparent!important;color:var(--muted);padding-right:48px}
+    .tgl::before{content:"";position:absolute;right:6px;top:50%;width:34px;height:20px;margin-top:-10px;border-radius:999px;background:var(--chip);transition:background-color .2s}
+    .tgl::after{content:"";position:absolute;right:24px;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;background:var(--dim);transition:transform .22s var(--ease),background-color .2s}
+    .tgl.active,.tgl.on{color:var(--text)}.tgl.active::before,.tgl.on::before{background:rgba(94,209,106,.22)}.tgl.active::after,.tgl.on::after{background:var(--green);transform:translateX(14px)}
+    select{max-width:100%;appearance:none;height:32px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9a9e' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center/13px;color:var(--text);border:1px solid var(--border);border-radius:999px;padding:0 30px 0 12px;font:inherit;font-size:12.5px}
+    .grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,380px);gap:16px;align-items:start}
+    .side{display:flex;flex-direction:column;gap:16px;min-width:0}
     @media(max-width:1050px){.grid{grid-template-columns:minmax(0,1fr)}}
-    canvas{width:100%;max-width:100%;display:block;background:#04070f;border-radius:8px}
-    .scrub{display:flex;align-items:center;gap:10px;margin-top:8px;padding:6px 10px;background:#060a14;border:1px solid var(--border);border-radius:8px}
-    .scrub input{flex:1;min-width:0;accent-color:var(--gold)}
-    .tel-list{display:flex;flex-direction:column;gap:7px;max-height:44vh;overflow-y:auto}
-    .tel-item{background:#060a14;border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;display:flex;flex-direction:column;gap:4px}
-    .tel-item.dead{opacity:.72;border-color:rgba(244,63,94,.35)}
+    .stage{background:var(--inset);padding:10px}
+    canvas{width:100%;max-width:100%;display:block;margin:0 auto;background:var(--inset);border-radius:14px}
+    .scrub{display:flex;align-items:center;gap:12px;margin-top:10px;padding:5px 14px 5px 5px;background:var(--card);border-radius:999px}
+    .scrub input{flex:1;min-width:0;accent-color:var(--accent)}
+    .num{font-variant-numeric:tabular-nums}
+    .tel-list{display:flex;flex-direction:column;gap:8px;max-height:44vh;overflow-y:auto;scrollbar-width:thin}
+    .tel-item{background:var(--card);border-radius:12px;padding:10px 12px;font-size:12px;display:flex;flex-direction:column;gap:5px}
+    .tel-item.dead{opacity:.6}
     .tel-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px}
-    .tel-name{display:flex;flex-wrap:wrap;min-width:0;max-width:100%;align-items:center;gap:6px;font-weight:700;overflow-wrap:anywhere}
-    .rank-badge{font-family:monospace;font-size:11px;background:#1e293b;padding:1px 5px;border-radius:4px}
+    .tel-name{display:flex;flex-wrap:wrap;min-width:0;max-width:100%;align-items:center;gap:7px;font-weight:600;overflow-wrap:anywhere}
+    .rank-badge{display:inline-grid;place-items:center;min-width:24px;height:20px;padding:0 5px;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;background:var(--chip);color:var(--muted);border-radius:6px}
+    .tel-item:first-child .rank-badge{background:var(--accent);color:var(--ink)}
     .swatch{width:10px;height:10px;border-radius:3px;display:inline-block}
-    .wpn-pill{font-size:10.5px;padding:1px 6px;border-radius:99px;border:1px solid #334155}
-    .tel-score{font-family:monospace;font-size:11.5px;color:var(--gold);font-weight:700}
-    .danger-track{height:4px;background:#1e293b;border-radius:99px;overflow:hidden}.danger-fill{height:100%}
-    .feed{display:flex;flex-direction:column;gap:5px;max-height:24vh;overflow-y:auto;font-size:12px}
-    .kill-row{background:#060a14;padding:5px 8px;border-radius:6px;border-left:3px solid #ec4899}
-    .round-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-    .table-wrap{width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}.score-table{width:100%;border-collapse:collapse;font-size:13px}
-    .score-table th,.score-table td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}
-    .score-table th{color:var(--muted);font-size:12px}
+    .wpn-pill{font-size:10.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--chip);border:1px solid transparent}
+    .tel-score{font-size:12px;color:var(--text);font-weight:650;font-variant-numeric:tabular-nums}
+    .danger-track{height:4px;background:var(--chip);border-radius:99px;overflow:hidden}.danger-fill{height:100%;border-radius:99px}
+    .feed{display:flex;flex-direction:column;gap:6px;max-height:24vh;overflow-y:auto;font-size:12px;scrollbar-width:thin}
+    .kill-row{background:var(--card);padding:7px 10px;border-radius:10px;border-left:3px solid #e0679a}
+    .round-tabs{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;margin-bottom:14px;background:var(--card);border:1px solid var(--border);border-radius:999px}
+    .round-tabs .round-tab-btn{height:28px;background:transparent;color:var(--muted)}.round-tabs .round-tab-btn.active{background:var(--text);color:#111}
+    .table-wrap{width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}.score-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+    .score-table th,.score-table td{padding:10px 12px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}
+    .score-table th{color:var(--dim);font-size:12px;font-weight:500}
     .muted{color:var(--muted)}.small{font-size:12px}
     .hidden{display:none!important}
-    .modal{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.72)}
-    .track{height:10px;background:#1e293b;border-radius:99px;overflow:hidden;margin:10px 0}.fill{height:100%;background:linear-gradient(90deg,#fbbf24,#38bdf8);width:0%}
-    .toast{position:fixed;bottom:18px;right:20px;z-index:60;background:#0f172a;border:1px solid var(--cyan);padding:9px 14px;border-radius:8px;font-size:13px}
-    .footer{margin-top:16px;padding:10px;border-top:1px solid var(--border);text-align:center;font-size:11.5px;color:var(--muted)}
-    .footer a{color:#94a3b8;text-decoration:none}
+    .modal{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(8,8,9,.66);backdrop-filter:blur(4px)}
+    .modal .card{box-shadow:0 30px 80px rgba(0,0,0,.55)}
+    .track{height:8px;background:var(--chip);border-radius:99px;overflow:hidden;margin:14px 0}.fill{height:100%;border-radius:99px;background:repeating-linear-gradient(-55deg,#f5b452 0 5px,#e0952c 5px 10px);width:0%;transition:width .28s var(--ease)}
+    .modal-foot{display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .toast{position:fixed;bottom:20px;right:22px;z-index:60;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid rgba(255,255,255,.1);padding:11px 16px;border-radius:14px;font-size:13px;box-shadow:0 16px 40px rgba(0,0,0,.5)}
+    .toast::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green)}.toast.is-err::before{background:var(--red)}
+    .footer{margin-top:20px;padding:14px 0;border-top:1px solid var(--border);font-size:11.5px;color:var(--dim)}
+    .footer a{color:var(--muted);text-decoration:none}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important}}
   </style>
 </head>
 <body>
   <header class="topbar">
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-      <strong style="color:#fbbf24">${escHtml(title)}</strong>
-      <select id="gameSelect"></select>
-      <span id="metaSeed" class="muted small" style="font-family:monospace"></span>
+    <div class="tb-group">
+      <span class="brand">${escHtml(title)}</span>
+      <select id="gameSelect" aria-label="选择对局"></select>
+      <span id="metaSeed" class="muted small num"></span>
     </div>
-    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-      <button id="btnXRay" class="btn-xs">🔬 弹道透视</button>
-      <button id="btnSound" class="btn-xs">🔊 音效</button>
-      <button class="btn-xs spd-btn active" data-spd="1">1×</button>
-      <button class="btn-xs spd-btn" data-spd="2">2×</button>
-      <button class="btn-xs spd-btn" data-spd="4">4×</button>
-      <button id="btnVideo" class="btn-accent">🎥 导出本局视频 (.mp4/.webm)</button>
+    <div class="tb-group">
+      <button id="btnXRay" class="btn-xs tgl" type="button">弹道透视</button>
+      <button id="btnSound" class="btn-xs tgl on" type="button">音效</button>
+      <div class="seg" role="group" aria-label="播放速度">
+        <button class="btn-xs spd-btn active" data-spd="1" type="button">1×</button>
+        <button class="btn-xs spd-btn" data-spd="2" type="button">2×</button>
+        <button class="btn-xs spd-btn" data-spd="4" type="button">4×</button>
+      </div>
+      <button id="btnVideo" class="btn-accent" type="button">导出本局视频 (.mp4/.webm)</button>
     </div>
   </header>
   <main class="wrap">
     <div class="grid">
-      <div class="card">
+      <div class="card stage">
         <canvas id="arenaCanvas" width="900" height="760"></canvas>
         <div class="scrub">
-          <button id="btnPlayPause" class="btn-xs">⏸ 暂停</button>
-          <input id="scrubber" type="range" min="0" max="100" value="0" />
-          <span id="clockLabel" class="muted small" style="font-family:monospace">0.0s / 0.0s</span>
+          <button id="btnPlayPause" class="btn-xs" type="button">暂停</button>
+          <input id="scrubber" type="range" min="0" max="100" value="0" aria-label="回放进度" />
+          <span id="clockLabel" class="muted small num">0.0s / 0.0s</span>
         </div>
       </div>
-      <div>
+      <div class="side">
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-            <h3 style="margin:0;font-size:15px">实时排行与动作遥测</h3>
-            <div><button class="btn-xs srt-btn active" data-srt="total">总分榜</button> <button class="btn-xs srt-btn" data-srt="game">本局榜</button></div>
+          <div class="head-row">
+            <h3>实时排行与动作遥测</h3>
+            <div class="seg" role="group" aria-label="排行方式"><button class="btn-xs srt-btn active" data-srt="total" type="button">总分榜</button><button class="btn-xs srt-btn" data-srt="game" type="button">本局榜</button></div>
           </div>
           <div id="telList" class="tel-list"></div>
         </div>
-        <div class="card" style="margin-top:12px">
-          <h3 style="margin:0 0 8px;font-size:15px">实时战况播报</h3>
+        <div class="card">
+          <h3>实时战况播报</h3>
           <div id="feedList" class="feed"></div>
         </div>
       </div>
     </div>
     <div class="card" style="margin-top:16px">
-      <h3 style="margin:0 0 10px">各轮战绩与逐局明细（100% 离线可读）</h3>
+      <h3>各轮战绩与逐局明细（100% 离线可读）</h3>
       <div id="standingsTabs" class="round-tabs"></div>
       <div id="standingsBody"></div>
     </div>
@@ -1305,16 +1319,16 @@
   </main>
   <div id="videoModal" class="modal hidden">
     <div class="card" style="width:min(440px,92vw)">
-      <h3 style="margin:0 0 6px">🎥 正在本地录制高清视频</h3>
+      <h3>正在本地录制高清视频</h3>
       <div id="videoStatus" class="muted small">准备中...</div>
       <div class="track"><div id="videoBarFill" class="fill"></div></div>
-      <div style="display:flex;justify-content:space-between;align-items:center">
+      <div class="modal-foot">
         <span class="muted small">请保持本标签页在前台</span>
-        <button id="btnCancelVideo" class="btn-xs" style="border-color:#f43f5e;color:#fda4af">取消录制</button>
+        <button id="btnCancelVideo" class="btn-xs btn-danger" type="button">取消录制</button>
       </div>
     </div>
   </div>
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script id="replayBundleJson" type="application/json">${jsonPayload}</script>
   <script>${safeRenderer}</script>
   <script>${safeExporter}</script>

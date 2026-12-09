@@ -6,218 +6,358 @@
   <title>LLM Tank Arena · 离线练习与自检器（100% 本地零流量）</title>
   <style>
     :root {
-      --bg: #050811;
-      --panel: #0b111e;
-      --panel-2: #111827;
-      --border: #1e293b;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-      --cyan: #38bdf8;
-      --gold: #fbbf24;
-      --green: #34d399;
-      --red: #f43f5e;
+      color-scheme: dark;
+      --bg: #0e0e0f; --rail: #161617; --panel: #1b1b1d; --card: #232325; --chip: #2a2a2d; --chip-h: #323236; --inset: #141415;
+      --border: rgba(255, 255, 255, 0.06); --border-strong: rgba(255, 255, 255, 0.1);
+      --text: #f2f2f2; --muted: #a1a1a6; --dim: #85858b;
+      --accent: #e8f5a3; --ink: #141410; --green: #5ed16a; --orange: #f0a43a; --red: #e5534b; --blue: #4aa8d8;
+      --ease: cubic-bezier(0.23, 1, 0.32, 1);
+      /* legacy aliases */
+      --cyan: var(--blue); --gold: var(--orange); --panel-2: var(--card);
     }
     * { box-sizing: border-box; }
     html, body {
-      margin: 0; height: 100%; background: #14161d; color: var(--text);
-      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      margin: 0; height: 100%; background: var(--bg); color: var(--text);
+      font: 14px/1.5 "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+      line-break: strict;
+      -webkit-font-smoothing: antialiased;
       overflow: hidden;
     }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .hidden { display: none !important; }
     .muted { color: var(--muted); }
     .small { font-size: 12px; }
+    code { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; font-size: 0.92em; background: var(--chip); padding: 1px 4px; border-radius: 5px; }
 
     .topbar {
-      position: fixed; top: 0; left: 0; right: 0; height: 48px; z-index: 20;
+      position: fixed; top: 8px; left: 10px; right: 10px; height: 46px; z-index: 20;
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 0 16px;
-      background: rgba(11, 17, 30, 0.96);
-      border-bottom: 1px solid var(--border);
+      padding: 0 6px 0 16px;
+      background: rgba(22, 22, 23, 0.94);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
     }
-    .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-    .brand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
-    .brand-title { font-weight: 800; font-size: 14px; }
+    .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; }
+    .brand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); flex: none; }
+    .brand-title { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
     .offline-pill {
-      font-size: 11px; padding: 2px 8px; border-radius: 99px; font-weight: 700;
-      background: rgba(52, 211, 153, 0.16); color: var(--green); border: 1px solid rgba(52, 211, 153, 0.45);
+      font-size: 11px; padding: 3px 8px; border-radius: 999px; font-weight: 600;
+      background: rgba(94, 209, 106, 0.14); color: var(--green);
     }
-    .nav-group { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; }
+    .nav-group { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+    .nav-group::-webkit-scrollbar { display: none; }
+    .vsep { width: 1px; height: 18px; background: var(--border-strong); margin: 0 2px; flex: none; }
 
     button {
-      cursor: pointer; border: 1px solid #334155; background: var(--panel-2); color: var(--text);
-      border-radius: 7px; padding: 6px 11px; font-size: 12px; font-weight: 600; font-family: inherit;
-      transition: 0.15s; white-space: nowrap;
+      cursor: pointer; border: 0; background: var(--chip); color: var(--text);
+      border-radius: 999px; height: 32px; padding: 0 12px; font-size: 12.5px; font-weight: 500; font-family: inherit;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease); white-space: nowrap;
     }
-    button:hover:not(:disabled) { border-color: var(--cyan); }
-    .btn-primary {
-      background: linear-gradient(135deg, #0284c7, #2563eb); border-color: #38bdf8; color: #fff;
-      font-size: 14px; padding: 10px 20px;
-    }
-    .btn-accent { background: linear-gradient(135deg, #d97706, #b45309); border-color: var(--gold); color: #fff; }
-    .btn-xs { padding: 4px 8px; font-size: 11.5px; }
-    .btn-xs.danger { border-color: rgba(244, 63, 94, 0.5); color: #fda4af; }
+    button:active:not(:disabled) { transform: scale(0.97); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    @media (hover: hover) and (pointer: fine) { button:hover:not(:disabled) { background: var(--chip-h); } }
+    .btn-primary { background: var(--accent); color: var(--ink); font-size: 14px; font-weight: 600; height: 42px; padding: 0 24px; }
+    @media (hover: hover) and (pointer: fine) { .btn-primary:hover:not(:disabled) { background: #f1fbbf; } }
+    .btn-accent { background: var(--text); color: #111; font-weight: 600; }
+    @media (hover: hover) and (pointer: fine) { .btn-accent:hover:not(:disabled) { background: #fff; } }
+    .btn-xs { height: 30px; padding: 0 12px; font-size: 12px; }
+    .btn-xs.active { background: var(--text); color: #111; font-weight: 600; }
+    .btn-xs.danger { background: rgba(229, 83, 75, 0.14); color: #f2938d; }
+    .seg-mini { display: inline-flex; gap: 2px; padding: 2px; background: var(--card); border-radius: 999px; flex: none; }
+    .seg-mini button { height: 26px; background: transparent; color: var(--muted); padding: 0 10px; }
+    .seg-mini button.active { background: var(--text); color: #111; }
+    .btn-doc { background: transparent; color: var(--muted); }
+    @media (hover: hover) and (pointer: fine) { .btn-doc:hover:not(:disabled) { color: var(--text); background: var(--chip); } }
 
-    canvas#game {
-      display: block; position: absolute; left: 50%; top: calc((100% + var(--topbar-height, 48px)) / 2);
-      transform: translate(-50%, -50%); background: #fff;
-      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+    canvas#game { display: none; }
+
+    /* match stage: same layout and parts as the live match page */
+    #practiceStage {
+      position: fixed; top: 64px; left: 10px; right: 10px; bottom: 10px;
+      display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto minmax(0, 1fr); gap: 12px;
+    }
+    #practiceStage.is-idle .ps-canvas-card canvas, #practiceStage.is-idle .ps-side { visibility: hidden; }
+    .ps-strip {
+      grid-column: 1 / -1;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 8px 8px 8px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 999px;
+    }
+    .ps-meta { display: flex; align-items: center; gap: 14px; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .ps-stage-tag { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: rgba(232, 245, 163, 0.14); color: var(--accent); font-size: 12px; font-weight: 600; }
+    .ps-stage-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    #psClock { font-size: 15px; font-weight: 600; }
+    .ps-slow { height: 24px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 999px; background: rgba(240, 164, 58, 0.15); color: var(--orange); font-size: 11.5px; font-weight: 600; }
+    .ps-canvas-card {
+      position: relative; min-height: 0;
+      display: flex; align-items: center; justify-content: center;
+      padding: 10px; background: var(--inset); border: 1px solid var(--border); border-radius: 20px;
+    }
+    #arenaCanvas { display: block; border-radius: 14px; cursor: crosshair; }
+    .ps-side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+    .ps-panel { background: var(--panel); border: 1px solid var(--border); border-radius: 20px; padding: 16px; min-height: 0; display: flex; flex-direction: column; }
+    .ps-panel.grow { flex: 1 1 0; }
+    .ps-panel:not(.grow) { flex: 0 0 auto; max-height: 42%; }
+    .ps-panel h3 { margin: 0; font-size: 15px; font-weight: 600; }
+    .ps-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .tel-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; scrollbar-width: thin; min-height: 0; }
+    .tel-item { background: var(--card); border-radius: 12px; padding: 10px 12px; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
+    .tel-item.dead { opacity: 0.55; }
+    .tel-row, .tel-action-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .tel-action-row { font-size: 11px; color: var(--muted); }
+    .tel-name { display: flex; align-items: center; gap: 8px; font-weight: 600; min-width: 0; font-size: 12.5px; }
+    .tel-name-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+    .tel-score-line { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tel-note { font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rank-badge { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 4px; font-size: 11px; font-weight: 700; border-radius: 6px; background: var(--chip); color: var(--muted); font-variant-numeric: tabular-nums; }
+    .rank-badge.r1, .rank-medal.r1 { background: var(--accent); color: var(--ink); }
+    .rank-badge.r2, .rank-medal.r2 { background: #d9d9db; color: #111; }
+    .rank-badge.r3, .rank-medal.r3 { background: rgba(240, 164, 58, 0.22); color: var(--orange); }
+    .key-pills { display: inline-flex; gap: 3px; }
+    .kp { display: inline-grid; place-items: center; width: 17px; height: 16px; border-radius: 4px; font-size: 9px; font-weight: 700; background: var(--panel); color: var(--dim); }
+    .kp.on { background: rgba(74, 168, 216, 0.3); color: #d7efff; }
+    .kp.fire.on { background: rgba(229, 83, 75, 0.4); color: #ffe1df; }
+    .wpn-pill { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--chip); white-space: nowrap; }
+    .kia { color: #ee7a73; font-weight: 600; }
+    .danger-track { height: 4px; background: var(--chip); border-radius: 99px; overflow: hidden; }
+    .danger-fill { height: 100%; border-radius: 99px; transition: width 0.08s linear; }
+    .feed { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; font-size: 12px; max-height: 26vh; scrollbar-width: thin; }
+    .kill-row { position: relative; background: var(--card); padding: 8px 10px 8px 14px; border-radius: 10px; line-height: 1.45; }
+    .kill-row::before { content: ""; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--bar, var(--muted)); }
+    .tgl { position: relative; background: transparent; color: var(--muted); padding: 0 48px 0 10px; }
+    .tgl::before { content: ""; position: absolute; right: 6px; top: 50%; width: 34px; height: 20px; margin-top: -10px; border-radius: 999px; background: var(--chip); transition: background-color 200ms ease; }
+    .tgl::after { content: ""; position: absolute; right: 24px; top: 50%; width: 14px; height: 14px; margin-top: -8px; border-radius: 50%; background: var(--dim); transition: transform 220ms var(--ease), background-color 200ms ease; }
+    .tgl.active { background: transparent; color: var(--text); }
+    .tgl.active::before { background: rgba(94, 209, 106, 0.22); }
+    .tgl.active::after { background: var(--green); transform: translateX(14px); }
+    @media (hover: hover) and (pointer: fine) { .tgl:hover:not(:disabled) { background: transparent; color: var(--text); } }
+    .ps-banner {
+      position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+      background: rgba(62, 45, 22, 0.94); color: #f6d7a6; padding: 12px 20px; border-radius: 14px;
+      font-weight: 600; font-size: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); pointer-events: none; white-space: nowrap;
+    }
+    .ps-veil {
+      position: absolute; inset: 10px; border-radius: 14px; display: grid; place-items: center;
+      background: rgba(14, 14, 15, 0.6); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+      font-size: 15px; font-weight: 600; color: var(--text); pointer-events: none;
+    }
+    .ps-veil > div { text-align: center; }
+    .ps-veil small { display: block; margin-top: 6px; font-size: 12px; font-weight: 500; color: var(--muted); text-align: center; }
+    #psResults { position: fixed; inset: 0; z-index: 14; display: grid; place-items: center; background: rgba(10, 10, 11, 0.72); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+    .ps-results-card { width: min(560px, 92vw); background: var(--panel); border: 1px solid var(--border); border-radius: 24px; padding: 24px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55); }
+    .ps-results-card h2 { margin: 0 0 4px; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+    .ps-results-card table { width: 100%; border-collapse: collapse; margin: 16px 0 16px; font-size: 13px; }
+    .ps-results-card th, .ps-results-card td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    .ps-results-card th { color: var(--dim); font-weight: 500; font-size: 12px; }
+    .ps-results-card .num { font-variant-numeric: tabular-nums; }
+    .ps-results-card .swatch { display: inline-block; vertical-align: -1px; margin-right: 4px; }
+    .rank-medal { display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 8px; border-radius: 999px; font-weight: 700; font-size: 12px; background: var(--chip); }
+    .ps-results-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+    @media (max-width: 960px) {
+      #practiceStage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(320px, 62vh) auto; overflow-y: auto; }
+      .ps-side { min-height: auto; }
     }
 
     #setupOverlay {
-      position: fixed; inset: var(--topbar-height, 48px) 0 0 0; z-index: 30;
-      background: rgba(5, 8, 17, 0.86); backdrop-filter: blur(4px);
-      overflow-y: auto; padding: 18px 20px 36px;
+      position: fixed; inset: 0; z-index: 15;
+      background: rgba(10, 10, 11, 0.82); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      overflow-y: auto; padding: 72px 20px 36px;
       display: flex; align-items: flex-start; justify-content: center;
     }
     .setup-shell {
-      width: min(1180px, 100%); background: var(--panel); border: 1px solid var(--border);
-      border-radius: 14px; padding: 20px 22px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+      width: min(1220px, 100%); background: var(--rail); border: 1px solid var(--border);
+      border-radius: 24px; padding: 24px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
       margin: auto;
     }
     .setup-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-      border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px;
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+      padding-bottom: 20px; margin-bottom: 4px;
     }
-    .setup-head h1 { margin: 0 0 4px; font-size: 20px; color: #f8fafc; }
-    .setup-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 18px; align-items: start; }
-    @media (max-width: 960px) { .setup-grid { grid-template-columns: minmax(0, 1fr); } }
-    @media (max-width: 640px) {
-      .topbar { height: auto; min-height: 48px; max-height: 45vh; overflow-y: auto; flex-wrap: wrap; padding: 8px 10px; }
-      .brand, .nav-group { min-width: 0; max-width: 100%; flex-wrap: wrap; }
-      .brand { white-space: normal; }
-      #setupOverlay { padding: 10px 8px 24px; }
-      .setup-shell { padding: 12px; }
-    }
+    .setup-head h1 { margin: 0 0 6px; font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+    .head-actions { display: flex; gap: 8px; align-items: center; }
+    .setup-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 16px; align-items: start; }
+    @media (max-width: 960px) { .setup-grid { grid-template-columns: 1fr; } }
 
-    .subcard {
-      background: #060a14; border: 1px solid var(--border); border-radius: 11px; padding: 15px;
-      min-width: 0; max-width: 100%; overflow-wrap: anywhere;
-    }
-    .subcard h2 { margin: 0 0 8px; font-size: 16px; color: #f8fafc; }
+    .subcard { background: var(--panel); border: 1px solid var(--border); border-radius: 20px; padding: 20px; }
+    .subcard h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .step-pill { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--ink); font-size: 11.5px; font-weight: 700; flex: none; }
+    .lede { margin: 0 0 12px; line-height: 1.6; }
 
     .drop-zone {
-      border: 1.5px dashed #475569; border-radius: 9px; padding: 16px; text-align: center;
-      background: #0b111e; margin: 10px 0 12px;
+      border: 1px dashed rgba(255, 255, 255, 0.16); border-radius: 14px; padding: 16px; text-align: center;
+      background: var(--card); margin: 12px 0;
+      transition: border-color 150ms ease, background-color 150ms ease;
     }
-    .drop-zone.dragover { border-color: var(--cyan); background: rgba(56, 189, 248, 0.08); }
+    .drop-zone.dragover { border-color: var(--accent); background: rgba(232, 245, 163, 0.06); }
     .drop-zone p { margin: 4px 0; }
-    .drop-zone input[type="file"] { margin-top: 8px; font-size: 12px; color: var(--muted); max-width: 100%; }
-
-    .preflight-box {
-      border-radius: 8px; padding: 10px 12px; font-size: 12px; margin-bottom: 12px;
-      white-space: pre-wrap; word-break: break-word; line-height: 1.5;
+    .drop-zone input[type="file"] { margin-top: 10px; font-size: 12px; color: var(--muted); max-width: 100%; }
+    .drop-zone input[type="file"]::file-selector-button {
+      font: inherit; font-weight: 600; border: 0; border-radius: 999px; height: 30px; padding: 0 14px; margin-right: 10px;
+      background: var(--text); color: #111; cursor: pointer;
     }
-    .preflight-box.ok { background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.45); color: #a7f3d0; }
-    .preflight-box.err { background: rgba(244, 63, 94, 0.12); border: 1px solid rgba(244, 63, 94, 0.45); color: #fecdd3; }
 
+    .preflight-box { border-radius: 12px; padding: 12px 12px; font-size: 12px; margin-bottom: 12px; white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+    .preflight-box.ok { background: rgba(94, 209, 106, 0.12); color: #a9e8b0; }
+    .preflight-box.err { background: rgba(229, 83, 75, 0.14); color: #f4aaa5; }
+
+    .list-label { font-size: 12.5px; font-weight: 600; margin: 4px 0 6px; }
     .custom-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
     .custom-ai-row {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      background: #0b111e; border: 1px solid #1e293b; border-radius: 8px; padding: 8px 10px;
-      font-size: 12.5px;
+      background: var(--card); border-radius: 12px; padding: 10px 12px; font-size: 12.5px;
     }
 
-    .presets-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .presets-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
     .cfg-row { display: flex; align-items: center; gap: 10px; margin: 10px 0; flex-wrap: wrap; }
-    .cfg-row > label:first-child { width: 74px; color: var(--muted); font-size: 13px; flex: none; }
-    .seg { display: inline-flex; border: 1px solid #334155; border-radius: 8px; overflow: hidden; flex-wrap: wrap; }
-    .seg button { border: 0; border-radius: 0; background: #0b111e; color: #cbd5e1; padding: 6px 11px; }
-    .seg button + button { border-left: 1px solid #334155; }
-    .seg button.on { background: var(--cyan); color: #050811; font-weight: 700; }
+    .cfg-row > label:first-child { width: 74px; color: var(--muted); font-size: 12.5px; flex: none; }
+    .seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--card); border: 1px solid var(--border); border-radius: 999px; flex-wrap: wrap; }
+    .seg button { height: 28px; background: transparent; color: var(--muted); padding: 0 12px; font-size: 12px; }
+    .seg button.on { background: var(--text); color: #111; font-weight: 600; }
+    @media (hover: hover) and (pointer: fine) { .seg button:not(.on):hover:not(:disabled) { background: rgba(255, 255, 255, 0.05); color: var(--text); } }
 
     select {
-      background: #0b111e; border: 1px solid #334155; color: var(--text);
-      border-radius: 6px; padding: 6px 8px; font-size: 12.5px; font-family: inherit;
+      appearance: none; height: 34px;
+      background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9a9e' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center / 13px;
+      border: 1px solid var(--border); color: var(--text);
+      border-radius: 10px; padding: 0 30px 0 12px; font-size: 12.5px; font-family: inherit;
     }
-    .side-box {
-      border: 1px solid #1e293b; border-radius: 9px; padding: 10px 12px; margin: 10px 0; background: #0b111e;
-    }
-    .side-box h3 { margin: 0 0 8px; font-size: 13px; color: var(--gold); }
-    .seats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr)); gap: 8px; }
-    .seat-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    .side-box { border-radius: 14px; padding: 14px; margin: 12px 0; background: var(--card); }
+    .side-box h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--text); }
+    .side-box select { background-color: var(--panel); }
+    .seats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+    .seat-item { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
     .seat-item select { flex: 1; min-width: 0; }
-    .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; border: 1px solid rgba(255, 255, 255, 0.35); }
+    .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 
-    .start-bar {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-      margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
-    }
+    .start-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 
     .modal { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 20px; }
-    .modal-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.78); }
+    .modal-backdrop { position: absolute; inset: 0; background: rgba(8, 8, 9, 0.66); backdrop-filter: blur(4px); }
     .modal-card {
       position: relative; z-index: 2; width: min(920px, 95vw); max-height: 88vh;
-      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
-      display: flex; flex-direction: column;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 20px; padding: 20px;
+      display: flex; flex-direction: column; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
     }
-    .modal-head {
-      display: flex; justify-content: space-between; align-items: center;
-      border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px;
-    }
-    .modal-head h3 { margin: 0; }
-    .doc-body { overflow-y: auto; font-size: 14px; line-height: 1.65; color: #cbd5e1; padding-right: 6px; }
-    .doc-body h1, .doc-body h2, .doc-body h3 { color: #f8fafc; margin-top: 18px; }
-    .doc-body code { background: #1e293b; padding: 1px 5px; border-radius: 4px; font-family: monospace; font-size: 12.5px; }
-    .doc-body pre { background: #03050c; border: 1px solid var(--border); padding: 12px; border-radius: 8px; overflow-x: auto; }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 14px; }
+    .modal-head h3 { margin: 0; font-size: 16px; font-weight: 600; }
+    .doc-body { overflow-y: auto; font-size: 14px; line-height: 1.7; color: #cfcfd2; padding-right: 8px; scrollbar-width: thin; }
+    .doc-body h1, .doc-body h2, .doc-body h3 { color: var(--text); margin-top: 24px; }
+    .doc-body code { background: var(--chip); padding: 1px 6px; border-radius: 5px; font-size: 12.5px; }
+    .doc-body pre { background: var(--inset); border: 1px solid var(--border); padding: 14px; border-radius: 12px; overflow-x: auto; }
     .doc-body pre code { background: transparent; padding: 0; }
-    .doc-body table { width: 100%; border-collapse: collapse; margin: 10px 0; }
-    .doc-body th, .doc-body td { border: 1px solid #334155; padding: 6px 9px; font-size: 13px; }
-    .doc-body th { background: #0f172a; }
+    .doc-body table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+    .doc-body th, .doc-body td { border: 1px solid var(--border-strong); padding: 8px 10px; font-size: 13px; }
+    .doc-body th { background: var(--card); }
+    .doc-body blockquote { margin: 12px 0; padding: 10px 14px; background: rgba(240, 164, 58, 0.1); border-left: 3px solid var(--orange); border-radius: 10px; }
+    .doc-body a { color: var(--accent); }
 
     .toast {
-      position: fixed; bottom: 20px; right: 24px; z-index: 80;
-      background: #0f172a; border: 1px solid var(--cyan); color: #f8fafc;
-      padding: 10px 16px; border-radius: 8px; font-size: 13px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+      position: fixed; bottom: 20px; right: 22px; z-index: 80;
+      display: flex; align-items: center; gap: 10px; max-width: min(440px, calc(100vw - 44px));
+      background: var(--card); border: 1px solid var(--border-strong); color: var(--text);
+      padding: 12px 16px; border-radius: 14px; font-size: 13px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
     }
-    .attribution-footer {
-      margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border);
-      text-align: center; font-size: 11.5px; color: var(--muted); line-height: 1.6;
+    .toast::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--green); }
+    .toast.is-err::before { background: var(--red); }
+    .attribution-footer { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--dim); line-height: 1.7; }
+    .attribution-footer a { color: var(--muted); text-decoration: none; }
+    @media (hover: hover) and (pointer: fine) { .attribution-footer a:hover { color: var(--accent); text-decoration: underline; } }
+    @media (max-width: 760px) {
+      .brand-title, .offline-pill { display: none; }
+      .setup-shell { padding: 16px; border-radius: 20px; }
+      .setup-head h1 { font-size: 20px; }
+      #setupOverlay { padding: 66px 10px 24px; }
     }
-    .attribution-footer a { color: #94a3b8; text-decoration: none; }
-    .attribution-footer a:hover { color: var(--gold); text-decoration: underline; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
   </style>
 </head>
 <body>
-  <header id="practiceTopbar" class="topbar">
+  <header class="topbar">
     <div class="brand">
       <span class="brand-dot"></span>
       <span class="brand-title">AI 对抗竞技场 · 离线练习与自检器</span>
-      <span class="offline-pill">100% 本地零流量</span>
+      <span class="offline-pill">本地运行，零流量</span>
     </div>
     <div class="nav-group">
-      <button id="btnOpenSetup" class="btn-accent btn-xs">⚙ 配置与自检 (Esc)</button>
-      <button id="btnPauseToggle" class="btn-xs">⏯ 暂停</button>
-      <button id="btnDecToggle" class="btn-xs">👁 AI决策 (V)</button>
-      <button class="btn-xs" data-speed-idx="0">1×</button>
-      <button class="btn-xs" data-speed-idx="5">0.5×</button>
-      <button class="btn-xs" data-speed-idx="6">0.25×</button>
-      <span style="width:1px;height:18px;background:#334155;margin:0 2px"></span>
-      <button class="btn-doc btn-xs" data-doc="starter-prompt">官方初始提示词</button>
-      <button class="btn-doc btn-xs" data-doc="rules">赛程与规则</button>
-      <button class="btn-doc btn-xs" data-doc="code-spec">AI 代码规范</button>
-      <button class="btn-doc btn-xs" data-doc="guide">参赛指导手册</button>
+      <button id="btnOpenSetup" class="btn-accent btn-xs" type="button">配置与自检 (Esc)</button>
+      <button id="btnPauseToggle" class="btn-xs" type="button">暂停</button>
+      <button id="btnDecToggle" class="btn-xs" type="button">AI 决策 (V)</button>
+      <button id="btnXRayToggle" class="btn-xs tgl" type="button">弹道透视</button>
+      <div class="seg-mini" role="group" aria-label="播放速度">
+        <button class="btn-xs" type="button" data-speed-idx="0">1×</button>
+        <button class="btn-xs" type="button" data-speed-idx="5">0.5×</button>
+        <button class="btn-xs" type="button" data-speed-idx="6">0.25×</button>
+      </div>
+      <span class="vsep" aria-hidden="true"></span>
+      <button class="btn-doc btn-xs" type="button" data-doc="starter-prompt">初始提示词</button>
+      <button class="btn-doc btn-xs" type="button" data-doc="rules">赛程与规则</button>
+      <button class="btn-doc btn-xs" type="button" data-doc="code-spec">AI 代码规范</button>
+      <button class="btn-doc btn-xs" type="button" data-doc="guide">参赛手册</button>
     </div>
   </header>
 
   <canvas id="game" width="1100" height="835"></canvas>
 
+  <main id="practiceStage" class="is-idle">
+    <div class="ps-strip">
+      <div class="ps-meta">
+        <span id="psStage" class="ps-stage-tag">练习赛</span>
+        <span id="psClock">0:00.0</span>
+        <span id="psMeta" class="muted small"></span>
+        <span id="psSlow" class="ps-slow hidden"></span>
+      </div>
+      <span class="muted small">Esc 回到配置 · Shift+P 暂停 · [ / ] 慢放 · V 决策面板</span>
+    </div>
+    <div class="ps-canvas-card">
+      <canvas id="arenaCanvas" data-fit="parent" width="900" height="760"></canvas>
+      <div id="psBanner" class="ps-banner hidden"></div>
+      <div id="psPause" class="ps-veil hidden"><div>已暂停<small>Shift+P 或顶部「暂停」继续</small></div></div>
+    </div>
+    <aside class="ps-side">
+      <section class="ps-panel grow">
+        <div class="ps-panel-head"><h3>实时排行</h3><span class="muted small">胜局 · 击杀</span></div>
+        <div id="psTelList" class="tel-list"></div>
+      </section>
+      <section class="ps-panel">
+        <div class="ps-panel-head"><h3>战况播报</h3></div>
+        <div id="psFeed" class="feed"></div>
+      </section>
+    </aside>
+  </main>
+
+  <div id="psResults" class="hidden">
+    <div class="ps-results-card">
+      <h2 id="psResultsTitle">比赛结束</h2>
+      <div id="psResultsSub" class="muted small"></div>
+      <table>
+        <thead><tr><th>名次</th><th>坦克</th><th>胜局</th><th>击杀</th><th>阵亡</th></tr></thead>
+        <tbody id="psResultsBody"></tbody>
+      </table>
+      <div class="ps-results-actions">
+        <button id="btnBackSetup" class="btn-xs" type="button">返回配置 (Esc)</button>
+        <button id="btnRematch" class="btn-primary" type="button">再来一场 (Enter)</button>
+      </div>
+    </div>
+  </div>
+
   <div id="setupOverlay">
     <div class="setup-shell">
       <div class="setup-head">
         <div>
-          <h1>离线自检与原作者 11 AI 练兵沙盘（含最新 Fable v2）</h1>
-          <div class="muted small">战中按 <code>Esc</code> 回到此处 · <code>Shift+P</code> 暂停 · <code>[</code>/<code>]</code> 慢放 · <code>V</code> 开关 AI 实时决策面板</div>
+          <h1>离线练习场</h1>
+          <div class="muted small">内置原作者 11 个 AI（含最新 Fable v2）· 战中按 <code>Esc</code> 回到此处 · <code>Shift+P</code> 暂停 · <code>[</code>/<code>]</code> 慢放 · <code>V</code> 开关 AI 决策面板</div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center">
-          <button id="btnResumeMatch" class="btn-xs hidden">继续当前对局</button>
-          <button id="btnStartMatch" class="btn-primary">开始离线对战 ▶</button>
+        <div class="head-actions">
+          <button id="btnResumeMatch" class="btn-xs hidden" type="button">继续当前对局</button>
+          <button id="btnStartMatch" class="btn-primary" type="button">开始离线对战</button>
         </div>
       </div>
 
       <div class="setup-grid">
         <section class="subcard">
-          <h2>1. 上传本地算法 & 3 秒标准迷宫自检</h2>
-          <p class="muted small" style="margin:0 0 8px">完全对照正式比赛沙盒规则本地体检（512KB / 禁用联网与模块导入 / 带内墙迷宫 120 帧均帧 ≤ 8ms、稳态 ≤ 50ms / 13×11 大地图试跑）。通过后自动注册为独立定制 AI，<strong>绝不覆盖原作者 AI</strong>。</p>
+          <h2><span class="step-pill">1</span>上传本地算法，3 秒迷宫自检</h2>
+          <p class="muted small lede">完全对照正式比赛沙盒规则本地体检（512KB / 禁用联网与模块导入 / 带内墙迷宫 120 帧均帧 ≤ 8ms、稳态 ≤ 50ms / 13×11 大地图试跑）。通过后自动注册为独立定制 AI，<strong>绝不覆盖原作者 AI</strong>。</p>
           <div id="dropZone" class="drop-zone">
             <p><strong>拖拽或选择你的坦克脚本（.js）</strong></p>
             <p class="muted small">支持 TT.registerAI / module.exports / export default / act(obs, state) · 可多次上传对比</p>
@@ -225,13 +365,13 @@
           </div>
           <div id="preflightResult" class="preflight-box hidden"></div>
           <div>
-            <div class="small" style="font-weight:700;margin-bottom:4px">已载入的本地自测 AI：</div>
+            <div class="list-label">已载入的本地自测 AI</div>
             <div id="customAiList" class="custom-list"></div>
           </div>
         </section>
 
         <section class="subcard">
-          <h2>2. 原作者形式对战编队（内置全部 11 个原作者 AI 源码）</h2>
+          <h2><span class="step-pill">2</span>对战编队</h2>
           <div class="presets-row">
             <span class="muted small">快捷开局：</span>
             <button type="button" class="btn-xs" data-preset="duel_fable">1v1 单挑 Fable</button>
@@ -293,7 +433,7 @@
     <div class="modal-card">
       <div class="modal-head">
         <h3 id="docModalTitle">文档</h3>
-        <div style="display:flex;gap:8px;align-items:center">
+        <div class="head-actions">
           <button id="btnCopyDoc" class="btn-accent btn-xs">一键复制全文</button>
           <button id="btnCloseDoc" class="btn-xs">关闭</button>
         </div>
@@ -302,7 +442,7 @@
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script>
 /*
@@ -1489,7 +1629,7 @@ function drawTankIcon(cx, cy, w, h, color, hudFrame) {
 }
 // powerup crate glyphs, drawn inside ±8
 function drawGlyph(w) {
-  ctx.fillStyle = '#333'; ctx.strokeStyle = '#333'; ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.fillStyle = '#e8f5a3'; ctx.strokeStyle = '#e8f5a3'; ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   switch (w) {
     case 'FragBomb':
       disc(0, 0, 3.2);
@@ -1522,7 +1662,7 @@ function drawGlyph(w) {
 function drawPowerup(p) {
   const sc = p.age < 0.1 ? 0.1 + p.age * 11 : p.age < 0.15 ? 1.2 : 1;
   ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.angle * DEG); ctx.scale(sc, sc);
-  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#333'; ctx.lineWidth = 1.5;
+  ctx.fillStyle = '#2a2a2d'; ctx.strokeStyle = '#e8f5a3'; ctx.lineWidth = 1.5;
   rrect(-10.5, -10.5, 21, 21, 4); ctx.fill(); ctx.stroke();
   drawGlyph(POWERUP_WEAPON[p.frame]);
   ctx.restore();
@@ -1530,10 +1670,10 @@ function drawPowerup(p) {
 function drawMissile(m) {
   const own = tankById(m.owner), col = own ? own.color : [40, 40, 40];
   ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.a * DEG);
-  ctx.fillStyle = '#222';
+  ctx.fillStyle = '#9a9a9e';
   ctx.beginPath(); ctx.moveTo(-6.5, -2.5); ctx.lineTo(-9, -5); ctx.lineTo(-3.5, -2.5); ctx.closePath(); ctx.fill();
   ctx.beginPath(); ctx.moveTo(-6.5, 2.5); ctx.lineTo(-9, 5); ctx.lineTo(-3.5, 2.5); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = m.kind === 'rc' ? rgbOf0(col) : '#5a5a5a'; ctx.strokeStyle = '#222'; ctx.lineWidth = 1;
+  ctx.fillStyle = m.kind === 'rc' ? rgbOf0(col) : '#8a8a90'; ctx.strokeStyle = '#222'; ctx.lineWidth = 1;
   rrect(-7, -2.6, 11.5, 5.2, 2); ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#d8382b';
   ctx.beginPath(); ctx.moveTo(4.5, -2.6); ctx.lineTo(8, 0); ctx.lineTo(4.5, 2.6); ctx.closePath(); ctx.fill();
@@ -1542,7 +1682,7 @@ function drawMissile(m) {
 function drawMine(m) {
   ctx.save();
   ctx.globalAlpha = m.fuse >= 0 ? 0.5 + 0.5 * Math.sin(R.time * 60) : m.armed ? 1 : 0.55;
-  ctx.fillStyle = '#3a3a3a'; ctx.strokeStyle = '#777'; ctx.lineWidth = 1.4;
+  ctx.fillStyle = '#2a2a2d'; ctx.strokeStyle = '#8a8a90'; ctx.lineWidth = 1.4;
   ctx.beginPath(); ctx.arc(m.x, m.y, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.fillStyle = m.armed && Math.sin(R.time * 7) > 0 ? '#ff3b2f' : '#8a8a8a';
   disc(m.x, m.y, 2.3);
@@ -1556,10 +1696,10 @@ function text(str, x, y, pt, color, align = 'left', base = 'top') {
 }
 
 // ── arena UI palette / helpers ──
-const UI = 'Helvetica Neue, Helvetica, Arial, sans-serif';
-const INK = '#222', MUTED = '#888', PANEL_LINE = '#d6d6d6';
+const UI = '"Inter", -apple-system, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
+const INK = '#f2f2f2', MUTED = '#8a8a90', PANEL_LINE = 'rgba(255,255,255,0.07)';
 const rgbOf = (c, k = 2.55) => `rgb(${c.map(v => Math.round(Math.min(255, v * k))).join(',')})`;
-const nameColor = c => rgbOf(c.map(v => v * 0.75 + 0), 2.55);
+const nameColor = c => rgbOf(c.map(v => v * 0.6 + 38), 2.55);
 function uiText(str, x, y, px, color, align = 'left', base = 'alphabetic', weight = 'normal') {
   ctx.font = `${weight} ${px}px ${UI}`;
   ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = base;
@@ -1749,7 +1889,7 @@ function renderKillFeed() {
     let wsum = 0;
     const ws = parts.map(([txt, , bold]) => { ctx.font = `${bold ? '600 ' : ''}13px ${UI}`; const m = ctx.measureText(txt); const w = (m && m.width) || txt.length * 7; wsum += w; return w; });
     let x = INNER.x1 - 10 - wsum;
-    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(x - 8, y - 2, wsum + 16, 22);
+    ctx.fillStyle = 'rgba(35,35,37,0.92)'; ctx.fillRect(x - 8, y - 2, wsum + 16, 22);
     parts.forEach(([txt, col, bold], i) => {
       ctx.font = `${bold ? '600 ' : ''}13px ${UI}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       ctx.fillStyle = Array.isArray(col) ? nameColor(col) : col; ctx.fillText(txt, x, y + 2); x += ws[i];
@@ -1762,12 +1902,12 @@ function renderBoard() {
   ctx.save();
   ctx.translate(PLAY_OX, PLAY_OY);
   if (R.shakeT > 0) ctx.translate(rand(-1, 1) * R.shake * R.shakeT / 0.4, rand(-1, 1) * R.shake * R.shakeT / 0.4);
-  ctx.fillStyle = '#f5f3ee'; ctx.fillRect(INNER.x0, INNER.y0, BOARD_W, BOARD_H);
-  ctx.strokeStyle = '#3c3c3c'; ctx.lineWidth = 6;
+  ctx.fillStyle = '#1b1b1d'; ctx.fillRect(INNER.x0, INNER.y0, BOARD_W, BOARD_H);
+  ctx.strokeStyle = '#2f2f33'; ctx.lineWidth = 6;
   ctx.strokeRect(INNER.x0 - 2, INNER.y0 - 2, BOARD_W + 4, BOARD_H + 4);
   if (G.showDecisions) for (const t of R.tanks) if (t.alive && t.ctrl && !t.rcm) drawFuturePath(t);   // under walls and tanks
   // maze: 3px lines between posts
-  ctx.fillStyle = '#1c1c1c';
+  ctx.fillStyle = '#7a7a80';
   for (const r of R.walls.rects) ctx.fillRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
   // wall breaker: the wall segment it would remove, in the holder's colour
   for (const id in R.wbLines) {
@@ -1788,7 +1928,7 @@ function renderBoard() {
       const o = tankById(f.owner);
       ctx.translate(f.x, f.y); ctx.rotate(f.a * DEG); ctx.fillStyle = o ? rgbOf0(o.color) : '#555';
       ctx.fillRect(-2.5, -2, 5, 4);
-    } else { ctx.fillStyle = '#2a2a2a'; disc(f.x, f.y, 2); }
+    } else { ctx.fillStyle = '#d6d6da'; disc(f.x, f.y, 2); }
     ctx.restore();
   }
   for (const d of R.debris) {
@@ -1800,12 +1940,12 @@ function renderBoard() {
       ctx.beginPath(); ctx.arc(d.x, d.y, 6 + d.t * 110, 0, Math.PI * 2); ctx.stroke();
     } else {
       ctx.globalAlpha = al; ctx.translate(d.x, d.y); ctx.rotate(d.t * 9 + d.size);
-      ctx.fillStyle = d.sq ? rgbOf0(d.color) : '#3a3a3a';
+      ctx.fillStyle = d.sq ? rgbOf0(d.color) : '#8a8a90';
       const s = d.size * 0.4; ctx.fillRect(-s / 2, -s / 2, s, s);
     }
     ctx.restore();
   }
-  ctx.fillStyle = '#1e1e1e';
+  ctx.fillStyle = '#f2f2f2';
   // drawn smaller than the hit circle (r), the same visible size as before: the round shot shows 60 %
   // of its hit diameter (4.2 px for r 3.5), the frag bomb 80 %, Gatling rounds 50 %
   const BULLET_LOOK = { med: 0.6, ai: 0.6, small: 0.5, large: 0.8 };
@@ -1837,7 +1977,7 @@ function renderHeader() {
   uiText('LLM TANK ARENA', 20, 31, 20, INK, 'left', 'alphabetic', 'bold');
   const modeLabel = `${G.teams ? `1 vs ${G.mode - 1}` : G.mode === 1 ? `1 player vs ${G.names[2]}` : `${G.mode}-player  Free-for-all`}${G.powerupsOn ? '' : '  · no powerups'}`;
   const speed = SPEEDS[G.speedIdx || 0];       // slow-motion indicator, right of the title
-  if (speed < 1) uiText(`慢放 ${speed}×   [ ] 调速`, 222, 31, 13, '#c0392b', 'left', 'alphabetic', 'bold');
+  if (speed < 1) uiText(`慢放 ${speed}×   [ ] 调速`, 222, 31, 13, '#f0a43a', 'left', 'alphabetic', 'bold');
   else uiText('[ ] 调速', 222, 31, 11, MUTED, 'left');
   const total = G.matchRounds ? `${G.roundNo}/${G.matchRounds}` : `${G.roundNo}`;
   uiText(`${modeLabel}   game ${total}`, CANVAS_W / 2, 31, 14, INK, 'center', 'alphabetic', '600');
@@ -1849,7 +1989,7 @@ function renderScorePanel() {
   const x = PANEL_X, y = 52, w = 327, ids = players();
   const rowH = Math.min(40, Math.floor((TOT_Y - 116) / ids.length));   // 9 rows still fit above MATCH TOTAL on the wide board
   const h = 44 + ids.length * rowH + 12;
-  ctx.fillStyle = '#fff'; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#1b1b1d'; ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = PANEL_LINE; ctx.lineWidth = 1.5; ctx.strokeRect(x + 0.5, y + 0.5, w, h);
   uiText('SCORE', x + 12, y + 24, 14, INK, 'left', 'alphabetic', 'bold');
   uiText('match totals · K = kills', x + w - 12, y + 24, 10, MUTED, 'right');
@@ -1869,18 +2009,18 @@ function renderScorePanel() {
     const t = tankById(id), ry = y + 44 + G.rankPos[id] * rowH, rank = order.indexOf(id) + 1;
     const dead = t && !t.alive;
     if (G.rankUp[id]) { ctx.fillStyle = `rgba(80,190,90,${0.18 * (1 - (now - G.rankUp[id]) / 1.5)})`; ctx.fillRect(x + 2, ry - 2, w - 3, rowH - 2); }
-    uiText(String(rank), x + 14, ry + 21, 14, rank === 1 && G.scores[id] > 0 ? '#c9971a' : MUTED, 'center', 'alphabetic', 'bold');
-    if (G.rankUp[id]) uiText('▲', x + 14, ry + 33, 8, '#3a9a46', 'center');
+    uiText(String(rank), x + 14, ry + 21, 14, rank === 1 && G.scores[id] > 0 ? '#e8f5a3' : MUTED, 'center', 'alphabetic', 'bold');
+    if (G.rankUp[id]) uiText('▲', x + 14, ry + 33, 8, '#5ed16a', 'center');
     ctx.globalAlpha = dead ? 0.35 : 1;
     drawTankIcon(x + 44, ry + 16, 42, 24, playerColor(id), t ? t.hudFrame : 0);
     uiText(G.names[id], x + 70, ry + 21, 14, nameColor(playerColor(id)), 'left', 'alphabetic', '600');
     ctx.globalAlpha = 1;
-    if (dead) uiText('✕', x + 200, ry + 21, 13, '#b33', 'center', 'alphabetic', 'bold');
+    if (dead) uiText('✕', x + 200, ry + 21, 13, '#e5534b', 'center', 'alphabetic', 'bold');
     else if (t && t.anim !== 'Default') uiText(t.anim.replace(/([a-z])([A-Z])/g, '$1 $2'), x + 200, ry + 21, 9, MUTED, 'center');
     uiText(`K${G.stats.kills[id]}`, x + 252, ry + 21, 12, MUTED, 'right', 'alphabetic', '600');   // whole match, not reset per round
     // an AI controller may expose a one-line status (e.g. the DeepSeek coach's current plan)
     if (t && G.lives[id] > 1) {                                     // 1-vs-many: lives left this game
-      uiText(`${'♥'.repeat(t.lives)}${'♡'.repeat(G.lives[id] - t.lives)}  ${t.lives}/${G.lives[id]} lives`, x + 70, ry + rowH - 6, 9, '#c0392b');
+      uiText(`${'♥'.repeat(t.lives)}${'♡'.repeat(G.lives[id] - t.lives)}  ${t.lives}/${G.lives[id]} lives`, x + 70, ry + rowH - 6, 9, '#ee7a73');
     } else if (LAYOUT === 'wide' && G.showDecisions && t && t.ctrl) {      // wide: a one-line decision summary
       const nt = aiNote(t), line = `${actionText(t)}${nt ? ' · ' + nt : ''}`;
       uiText(line.length > 40 ? line.slice(0, 39) + '…' : line, x + 70, ry + rowH - 6, 9, MUTED);
@@ -1937,10 +2077,10 @@ function renderDecisions(x, y, w, tanks) {
     let cx = x + 150;
     for (const [label, on] of caps) {
       const bw = label === 'FIRE' ? 34 : 18;
-      ctx.fillStyle = on ? (label === 'FIRE' ? '#e0452b' : rgbOf(col)) : '#eee';
+      ctx.fillStyle = on ? (label === 'FIRE' ? '#e5534b' : rgbOf(col)) : '#2a2a2d';
       ctx.fillRect(cx, ry + 2, bw, 16);
-      ctx.strokeStyle = '#bbb'; ctx.lineWidth = 1; ctx.strokeRect(cx + 0.5, ry + 2.5, bw - 1, 15);
-      uiText(label, cx + bw / 2, ry + 14, label === 'FIRE' ? 8 : 9, on ? '#fff' : '#999', 'center', 'alphabetic', '700');
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1; ctx.strokeRect(cx + 0.5, ry + 2.5, bw - 1, 15);
+      uiText(label, cx + bw / 2, ry + 14, label === 'FIRE' ? 8 : 9, on ? '#fff' : '#6b6b70', 'center', 'alphabetic', '700');
       cx += bw + 3;
     }
     // second line: action in words, fire presses, timing
@@ -1951,14 +2091,14 @@ function renderDecisions(x, y, w, tanks) {
       uiText(`开火 ${c.firePresses || 0}次 · ${ms}${c.errors ? ` · 错误${c.errors}` : ''}`, x + w - 14, ry + 32, 9, MUTED, 'right');
     }
     const st = aiNote(t);
-    if (st && rowH >= 44) uiText(`💭 ${st.length > 40 ? st.slice(0, 39) + '…' : st}`, x + 12, ry + 45, 9, MUTED);
+    if (st && rowH >= 44) uiText(`${st.length > 40 ? st.slice(0, 39) + '…' : st}`, x + 12, ry + 45, 9, MUTED);
     ctx.globalAlpha = 1;
   });
 }
 
 function renderTotals() {
   const y0 = TOT_Y, ids = players();
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, y0, CANVAS_W, VH - y0);
+  ctx.fillStyle = '#141415'; ctx.fillRect(0, y0, CANVAS_W, VH - y0);
   uiText('MATCH TOTAL', 20, y0 + 24, 9, MUTED, 'left', 'alphabetic', 'bold');
   const range = G.history.length ? `GAMES 1-${G.history.length}` : 'GAMES —';
   uiText(range, 20, y0 + 37, 9, MUTED, 'left', 'alphabetic', 'bold');
@@ -1981,16 +2121,16 @@ function renderPlay() {
 
 function renderPause() {
   ctx.save();
-  ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillRect(0, 0, CANVAS_W, VH);
+  ctx.fillStyle = 'rgba(14,14,15,0.66)'; ctx.fillRect(0, 0, CANVAS_W, VH);
   ctx.translate(MENU_OX, MENU_OY); ctx.scale(MENU_S, MENU_S);
-  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ccc'; ctx.lineWidth = 1.5;
+  ctx.fillStyle = '#1b1b1d'; ctx.strokeStyle = 'rgba(255,255,255,0.1)'; ctx.lineWidth = 1.5;
   rrect(W / 2 - 280, 300, 560, 150 + R.tanks.length * 22, 12); ctx.fill(); ctx.stroke();
   uiText('PAUSED', W / 2, 370, 34, INK, 'center', 'alphabetic', 'bold');
-  text('Paused — Shift+P to resume, Esc for menu, [ ] slow motion', W / 2, 420, 14, 'rgb(60,60,60)', 'center');
+  text('Paused — Shift+P to resume, Esc for menu, [ ] slow motion', W / 2, 420, 14, '#9a9a9e', 'center');
   let y = 460;
   for (const t of R.tanks) {
     const k = G.stats.kills[t.id], d = G.stats.deaths[t.id];
-    text(`${G.names[t.id]}   Kills: ${k}   Deaths: ${d}   KD: ${d ? Math.round(k / d * 100) / 100 : k}`, W / 2, y, 11, 'rgb(60,60,60)', 'center');
+    text(`${G.names[t.id]}   Kills: ${k}   Deaths: ${d}   KD: ${d ? Math.round(k / d * 100) / 100 : k}`, W / 2, y, 11, '#9a9a9e', 'center');
     y += 22;
   }
   ctx.restore();
@@ -1998,7 +2138,7 @@ function renderPause() {
 
 function renderResults() {
   renderPlay();
-  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.fillStyle = 'rgba(14,14,15,0.92)';
   ctx.fillRect(0, 0, CANVAS_W, VH);
   ctx.save();
   const rs = Math.min(1, CANVAS_W / W, VH / 700);   // the results table is laid out in a 965×700 frame
@@ -2383,9 +2523,10 @@ function frame(dt) {
 let RS = 1;          // backing-store pixels per game unit (window scale × devicePixelRatio), set by fit()
 function render() {
   if (!ctx) return;
+  if (typeof window !== 'undefined' && window.__PRACTICE_EXTERNAL_RENDER__) return;
   ctx.setTransform(RS, 0, 0, RS, 0, 0);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  ctx.fillStyle = '#fff';
+  ctx.fillStyle = (G.screen === 'play' || G.screen === 'results') ? '#0e0e0f' : '#fff';
   ctx.fillRect(0, 0, CANVAS_W, VH);
   if (G.screen === 'play') return renderPlay();
   if (G.screen === 'results') return renderResults();
@@ -2444,21 +2585,13 @@ function boot() {
   // draw at the real screen resolution instead of stretching a 965×700 bitmap:
   // the canvas backing store follows the on-screen size × devicePixelRatio, and render() scales by RS
   const fit = () => {
-    const topbar = document.getElementById('practiceTopbar');
-    const topbarHeight = topbar?.offsetHeight || 48;
-    document.documentElement?.style.setProperty('--topbar-height', topbarHeight + 'px');
-    const s = Math.min(Math.max(1, window.innerWidth - 16) / CANVAS_W, Math.max(1, window.innerHeight - topbarHeight - 14) / VH);
+    const s = Math.min(Math.max(320, window.innerWidth - 16) / CANVAS_W, Math.max(240, window.innerHeight - 62) / VH);
     canvas.style.width = CANVAS_W * s + 'px'; canvas.style.height = VH * s + 'px';
     RS = Math.min(4, s * (window.devicePixelRatio || 1));
     canvas.width = Math.round(CANVAS_W * RS); canvas.height = Math.round(VH * RS);
     render();
   };
-  window.addEventListener('resize', fit);
-  if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(fit).observe(document.getElementById('practiceTopbar'));
-  }
-  onLayout = fit;
-  fit();
+  window.addEventListener('resize', fit); onLayout = fit; fit();
   const toGame = e => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * CANVAS_W / r.width, (e.clientY - r.top) * VH / r.height]; };
   const toBoard = e => { const [x, y] = toGame(e); G.mouse.x = x - PLAY_OX; G.mouse.y = y - PLAY_OY; G.mouse.seen = true; };
   canvas.addEventListener('mousemove', e => { handleHover(...toGame(e)); toBoard(e); });
@@ -2523,7 +2656,7 @@ return {
   get INNER() { return INNER; }, TILE, BX, BY, get MENU_OX() { return MENU_OX; }, get MENU_OY() { return MENU_OY; },
   get CANVAS_W() { return CANVAS_W; }, get VH() { return VH; }, get COLS() { return COLS; }, get ROWS() { return ROWS; }, get LAYOUT() { return LAYOUT; }, applyLayout,
   registerAI, observe, CONTROLLERS, aiLineup, setController, aiLabel, contestants, goMenu, respawnTank,
-  setBoardSize,
+  setBoardSize, tankInput,
   get MAX_PLAYERS() { return MAX_PLAYERS; },
 };
 })();
@@ -11382,6 +11515,1114 @@ if (typeof module !== 'undefined') module.exports = TT;
 (function () {
   'use strict';
 
+  const DEG = Math.PI / 180;
+
+  // High-contrast cyber palette matching server sim_engine.js
+  const FALLBACK_PALETTE = [
+    [98, 24, 34],   // #1 Crimson
+    [20, 62, 100],  // #2 Electric Blue
+    [12, 92, 52],   // #3 Emerald
+    [100, 76, 12],  // #4 Gold
+    [72, 34, 100],  // #5 Violet
+    [8, 90, 96],    // #6 Cyan
+    [100, 48, 14],  // #7 Orange
+    [100, 32, 78],  // #8 Magenta
+    [92, 94, 98],   // #9 Titanium
+    [78, 96, 18],   // #10 Lime
+  ];
+
+  const WEAPON_META = {
+    Default:       { label: '标准炮',   short: '标准',   color: '#9a9a9e' },
+    GatlingGun:    { label: '加特林',   short: '加特林', color: '#f0a43a' },
+    Tribullet:     { label: '三联散射', short: '三散',   color: '#4aa8d8' },
+    FragBomb:      { label: '高爆破片', short: '破片',   color: '#ee7a73' },
+    HomingMissile: { label: '追踪导弹', short: '追踪',   color: '#f08a3a' },
+    RCMissile:     { label: '遥控导弹', short: '遥控',   color: '#6fd3e0' },
+    Mines:         { label: '战术地雷', short: '地雷',   color: '#8fd16a' },
+    WallBreaker:   { label: '破墙钻头', short: '拆墙',   color: '#c9c9cd' },
+    DeathRay:      { label: '死亡射线', short: '死光',   color: '#d07be8' },
+    Laser:         { label: '激光瞄准', short: '激光',   color: '#e5534b' },
+  };
+
+  const TANK_ANIMS = {
+    Default: [18.3, 14.2, 15.6, 18.3],
+    Mines: [0],
+    DeathRay: [18.6, 18.6, 18.6, 18.6],
+    FragBomb: [18.9, 19.2, 19.2, 19.2, 18.9],
+    GatlingGun: [16.8, 16.8, 16.8],
+    HomingMissile: [19.2, 22.1],
+    Laser: [22.1],
+    RCMissile: [22.7, 22.4],
+    WallBreaker: [18.3],
+    Tribullet: [18.3, 14.2, 15.6, 18.3],
+  };
+
+  function decodeManeuver(keys) {
+    const k = keys | 0;
+    const p = [];
+    if (k & 1) p.push('前进');
+    if (k & 2) p.push('后退');
+    if (k & 4) p.push('左转');
+    if (k & 8) p.push('右转');
+    if (k & 16) p.push('开火');
+    return p.length ? p.join('+') : '原地停顿';
+  }
+
+  // ────────────────────────── WebAudio Synthesizer (0 KB) ──────────────────────────
+  const ArenaAudio = (function () {
+    const SFX = {
+      shot:   [['square', 760, 190, 0.06, 0.045]],
+      heavy:  [['square', 300, 70, 0.16, 0.06]],
+      homing: [['sawtooth', 220, 640, 0.35, 0.035]],
+      rc:     [['sawtooth', 160, 330, 0.45, 0.035]],
+      ray:    [['sine', 1400, 120, 1.0, 0.06], ['square', 700, 60, 1.0, 0.018]],
+      boom:   [['noise', 900, 120, 0.48, 0.24], ['sine', 120, 40, 0.35, 0.14]],
+      pickup: [['triangle', 520, 780, 0.08, 0.055], ['triangle', 780, 1040, 0.11, 0.055, 0.06]],
+      point:  [['triangle', 660, 660, 0.08, 0.06], ['triangle', 990, 990, 0.12, 0.06, 0.08]],
+    };
+    const COOLDOWN_MS = { shot: 40, heavy: 70, homing: 120, rc: 120, ray: 200, boom: 70, pickup: 60, point: 250 };
+
+    let ctx = null;
+    let noiseBuf = null;
+    let muted = false;
+    let captureDest = null;
+    let muteSpeakers = false;
+    const lastPlayedAt = new Map();
+    const captureLastPlayedAt = new Map();
+
+    try {
+      muted = localStorage.getItem('arena_muted') === '1';
+    } catch (_) {}
+
+    function ensureCtx() {
+      if (ctx || typeof window === 'undefined') return ctx;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try {
+        ctx = new AC();
+        noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      } catch (_) {
+        ctx = null;
+      }
+      return ctx;
+    }
+
+    function unlock() {
+      const c = ensureCtx();
+      if (c && c.state === 'suspended') {
+        c.resume().catch(() => {});
+      }
+    }
+
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('pointerdown', unlock, { passive: true });
+      window.addEventListener('keydown', unlock, { passive: true });
+    }
+
+    function startCapture() {
+      const c = ensureCtx();
+      if (!c || typeof c.createMediaStreamDestination !== 'function') return null;
+      if (c.state === 'suspended') {
+        c.resume().catch(() => {});
+      }
+      try {
+        captureDest = c.createMediaStreamDestination();
+        muteSpeakers = true;
+        captureLastPlayedAt.clear();
+        return { stream: captureDest.stream };
+      } catch (_) {
+        captureDest = null;
+        muteSpeakers = false;
+        return null;
+      }
+    }
+
+    function stopCapture() {
+      captureDest = null;
+      muteSpeakers = false;
+      captureLastPlayedAt.clear();
+    }
+
+    function play(kind, opts = {}) {
+      if (!SFX[kind]) return;
+      const captureOnly = !!(opts && opts.captureOnly);
+      if (captureOnly) {
+        if (!captureDest) return;
+      } else if (muted || muteSpeakers) {
+        return;
+      }
+
+      const nowPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const cool = COOLDOWN_MS[kind] || 40;
+      const cooldownMap = captureOnly ? captureLastPlayedAt : lastPlayedAt;
+      if (nowPerf - (cooldownMap.get(kind) || 0) < cool) return;
+      cooldownMap.set(kind, nowPerf);
+
+      const c = ensureCtx();
+      if (!c) return;
+      if (c.state === 'suspended') {
+        c.resume().catch(() => {});
+        if (!captureOnly) return;
+      }
+
+      const destNode = captureOnly ? captureDest : c.destination;
+      if (!destNode) return;
+
+      const now = c.currentTime;
+      for (const [wave, f0, f1, dur, vol, delay = 0] of SFX[kind]) {
+        const t0 = now + delay;
+        const gain = c.createGain();
+        gain.gain.setValueAtTime(vol, t0);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        gain.connect(destNode);
+        let src;
+        if (wave === 'noise') {
+          src = c.createBufferSource();
+          src.buffer = noiseBuf;
+          const lp = c.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(f0, t0);
+          lp.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+          src.connect(lp);
+          lp.connect(gain);
+        } else {
+          src = c.createOscillator();
+          src.type = wave;
+          src.frequency.setValueAtTime(f0, t0);
+          src.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+          src.connect(gain);
+        }
+        src.start(t0);
+        src.stop(t0 + dur + 0.02);
+      }
+    }
+
+    function setMuted(flag) {
+      muted = !!flag;
+      try { localStorage.setItem('arena_muted', muted ? '1' : '0'); } catch (_) {}
+      if (!muted) unlock();
+    }
+
+    function isMuted() { return muted; }
+
+    return { unlock, play, setMuted, isMuted, startCapture, stopCapture };
+  })();
+
+  // ────────────────────────── Visual Effects & X-Ray State ──────────────────────────
+  const xrayState = {
+    enabled: false,
+    pinnedSeatId: 0,
+  };
+  let lastXRaySummary = { enabled: false };
+  const lastTransform = { ox: 0, oy: 0, scale: 1 };
+
+  const vfx = {
+    gameKey: '',
+    trails: new Map(),      // bulletKey -> [{ x, y }]
+    prevBullets: new Map(), // bulletKey -> { x, y, bounces }
+    sparks: [],             // { x, y, vx, vy, t, life, color }
+    rings: [],              // { x, y, r, maxR, t, life, color }
+    scars: [],              // { x, y }
+    shake: 0,
+  };
+
+  function resetEffects(header) {
+    vfx.gameKey = header ? `${header.roundNo}:${header.gameNo}:${header.seed}` : '';
+    vfx.trails.clear();
+    vfx.prevBullets.clear();
+    vfx.sparks = [];
+    vfx.rings = [];
+    vfx.scars = [];
+    vfx.shake = 0;
+  }
+
+  function resolveSeatTuple(header, seatId) {
+    const sid = Number(seatId) || 0;
+    const raw = header?.rosterColors?.[sid] ?? header?.rosterColors?.[String(sid)];
+    if (Array.isArray(raw) && raw.length >= 3) return raw;
+    if (sid >= 1) return FALLBACK_PALETTE[(sid - 1) % FALLBACK_PALETTE.length];
+    return [60, 75, 95];
+  }
+
+  function pctToTuple(arr) {
+    const [r, g, b] = arr || [60, 75, 95];
+    return [
+      Math.min(255, Math.max(0, Math.round(r * 2.55))),
+      Math.min(255, Math.max(0, Math.round(g * 2.55))),
+      Math.min(255, Math.max(0, Math.round(b * 2.55))),
+    ];
+  }
+
+  function seatColorCss(header, seatId, factor = 1) {
+    const [r, g, b] = pctToTuple(resolveSeatTuple(header, seatId));
+    return `rgb(${Math.min(255, Math.round(r * factor))},${Math.min(255, Math.round(g * factor))},${Math.min(255, Math.round(b * factor))})`;
+  }
+
+  function spawnBurst(x, y, color = '#f0a43a', heavy = true) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) return;
+    if (vfx.scars.length < 30) vfx.scars.push({ x, y });
+    vfx.rings.push({ x, y, r: 6, maxR: heavy ? 74 : 40, t: 0, life: heavy ? 0.6 : 0.35, color });
+    const n = heavy ? 26 : 10;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = (heavy ? 55 : 35) + Math.random() * (heavy ? 195 : 85);
+      vfx.sparks.push({
+        x, y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        t: 0,
+        life: (heavy ? 0.38 : 0.22) + Math.random() * 0.3,
+        color,
+      });
+    }
+    if (heavy) vfx.shake = Math.min(12, Math.max(vfx.shake, 9));
+  }
+
+  function stepEffects(header, frame, dtReal = 1 / 60) {
+    const key = header ? `${header.roundNo}:${header.gameNo}:${header.seed}` : '';
+    if (key && key !== vfx.gameKey) resetEffects(header);
+    if (!frame) return;
+
+    const dt = Math.min(0.05, Math.max(0.001, dtReal));
+    const seen = new Set();
+    const bullets = frame.bullets || [];
+    for (let i = 0; i < bullets.length; i++) {
+      const bl = bullets[i];
+      const bx = bl[0], by = bl[1], kind = bl[3] || 0, owner = bl[4] || 0, bounces = bl[5] || 0;
+      const bKey = `${owner}:${kind}:${i}`;
+      seen.add(bKey);
+      const prev = vfx.prevBullets.get(bKey);
+      const col = owner ? seatColorCss(header, owner, 1.1) : '#f0a43a';
+      if (prev && bounces > prev.bounces && Math.hypot(bx - prev.x, by - prev.y) < 35) {
+        for (let k = 0; k < 6; k++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = 35 + Math.random() * 85;
+          vfx.sparks.push({ x: bx, y: by, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 0, life: 0.24, color: col });
+        }
+      }
+      vfx.prevBullets.set(bKey, { x: bx, y: by, bounces });
+
+      let tr = vfx.trails.get(bKey);
+      if (!tr) { tr = []; vfx.trails.set(bKey, tr); }
+      const last = tr[tr.length - 1];
+      if (!last || Math.hypot(bx - last.x, by - last.y) < 42) {
+        if (!last || Math.hypot(bx - last.x, by - last.y) > 2) tr.push({ x: bx, y: by });
+        if (tr.length > 6) tr.shift();
+      } else {
+        vfx.trails.set(bKey, [{ x: bx, y: by }]);
+      }
+    }
+    for (const k of [...vfx.trails.keys()]) if (!seen.has(k)) vfx.trails.delete(k);
+    for (const k of [...vfx.prevBullets.keys()]) if (!seen.has(k)) vfx.prevBullets.delete(k);
+
+    for (const sp of vfx.sparks) {
+      sp.t += dt;
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vx *= 0.92;
+      sp.vy *= 0.92;
+    }
+    vfx.sparks = vfx.sparks.filter(sp => sp.t < sp.life);
+
+    for (const rg of vfx.rings) {
+      rg.t += dt;
+      const p = Math.min(1, rg.t / rg.life);
+      rg.r = 6 + (rg.maxR - 6) * (1 - Math.pow(1 - p, 2));
+    }
+    vfx.rings = vfx.rings.filter(rg => rg.t < rg.life);
+    vfx.shake = Math.max(0, vfx.shake - dt * 26);
+  }
+
+  // ────────────────────────── Helpers & Caches ──────────────────────────
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  // Size the canvas so the arena keeps its aspect ratio at any window size:
+  // fit the container width, cap the height to a share of the viewport, and set the CSS box
+  // explicitly (never width:100% + max-height, which squashes the picture non-uniformly).
+  function ensureHiDpiCanvas(canvas, bw, bh) {
+    if (canvas && (canvas._fixedSize || canvas.dataset?.fixedSize === '1')) return;
+    const aspect = bw / Math.max(1, bh);
+    const padX = 56, padY = 56;
+    const hasWin = typeof window !== 'undefined';
+    const parent = canvas.parentElement;
+    let availW = canvas.clientWidth > 40 ? canvas.clientWidth : 900;
+    let parentH = 0;
+    if (parent && hasWin && typeof window.getComputedStyle === 'function') {
+      const cs = window.getComputedStyle(parent);
+      const inner = parent.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      if (inner > 40) availW = inner;
+      parentH = parent.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+    }
+    const maxVh = Number(canvas.dataset?.maxVh) || 78;
+    // data-fit="parent": fill a fixed-height stage (practice page) instead of a share of the viewport
+    const maxH = canvas.dataset?.fit === 'parent' && parentH > 100
+      ? parentH
+      : (hasWin && window.innerHeight ? Math.max(200, window.innerHeight * maxVh / 100) : Infinity);
+    let cssW = Math.max(120, availW);
+    let cssH = (cssW - padX) / aspect + padY;
+    if (cssH > maxH) {
+      cssH = maxH;
+      cssW = Math.min(cssW, (cssH - padY) * aspect + padX);
+    }
+    cssW = Math.round(cssW);
+    cssH = Math.round(cssH);
+    if (canvas.style) {
+      const wPx = cssW + 'px', hPx = cssH + 'px';
+      if (canvas.style.width !== wPx) canvas.style.width = wPx;
+      if (canvas.style.height !== hPx) canvas.style.height = hPx;
+    }
+    const dpr = Math.min(2, (hasWin && window.devicePixelRatio) || 1);
+    // keep a sharp minimum backing size, scaled uniformly so the ratio never changes
+    const k = Math.max(dpr, 640 / cssW, 440 / cssH);
+    const targetW = Math.round(cssW * k);
+    const targetH = Math.round(cssH * k);
+    if (Math.abs(canvas.width - targetW) > 4 || Math.abs(canvas.height - targetH) > 4) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+  }
+
+  // Offscreen bullet glow sprite cache (zero per-frame shadowBlur, vivid owner hue)
+  const bulletSpriteCache = new Map();
+
+  function getBulletSprite(rgbTuple, radius, isFrag) {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    const rKey = Math.round(radius * 2) / 2;
+    const key = `${rgbTuple[0]},${rgbTuple[1]},${rgbTuple[2]}:${rKey}:${isFrag ? 1 : 0}`;
+    if (bulletSpriteCache.has(key)) return bulletSpriteCache.get(key);
+    if (bulletSpriteCache.size > 120) bulletSpriteCache.clear();
+
+    const coreR = Math.max(2.8, rKey);
+    const pad = 7;
+    const half = Math.ceil(coreR + pad);
+    const size = half * 2;
+    const off = document.createElement('canvas');
+    off.width = size * 2;
+    off.height = size * 2;
+    const oc = off.getContext('2d');
+    if (!oc) return null;
+    oc.scale(2, 2);
+
+    const [r, g, b] = rgbTuple;
+    const halo = oc.createRadialGradient(half, half, coreR * 0.4, half, half, coreR + pad - 0.5);
+    halo.addColorStop(0, `rgba(${r},${g},${b},0.65)`);
+    halo.addColorStop(0.55, `rgba(${r},${g},${b},0.22)`);
+    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    oc.fillStyle = halo;
+    oc.beginPath();
+    oc.arc(half, half, coreR + pad - 0.5, 0, Math.PI * 2);
+    oc.fill();
+
+    // Saturated owner-colored projectile shell
+    oc.fillStyle = `rgb(${r},${g},${b})`;
+    oc.beginPath();
+    oc.arc(half, half, coreR, 0, Math.PI * 2);
+    oc.fill();
+
+    // Crisp bright center pinpoint (leaves saturated owner ring unmistakable)
+    oc.fillStyle = isFrag ? '#f6dcb3' : '#ffffff';
+    oc.beginPath();
+    oc.arc(half, half, coreR * 0.48, 0, Math.PI * 2);
+    oc.fill();
+
+    const entry = { canvas: off, drawSize: size, half };
+    bulletSpriteCache.set(key, entry);
+    return entry;
+  }
+
+  const staticLayerCache = { key: '', canvas: null };
+
+  function drawCyberStaticLayer(ctx, cw, ch, ox, oy, scale, header, walls, xrayOn, boardRect = null, colsOverride = null, rowsOverride = null, isOvertime = false) {
+    const b = boardRect || header.board;
+    const bw = b.x1 - b.x0;
+    const bh = b.y1 - b.y0;
+    const cols = colsOverride || header.cols || 9;
+    const rows = rowsOverride || header.rows || 9;
+    const cell = 72;
+    const xStart = b.x0 + 1;
+    const yStart = b.y0 + 1;
+
+    const bgGrad = ctx.createLinearGradient(0, 0, cw, ch);
+    bgGrad.addColorStop(0, isOvertime ? '#0d060e' : (xrayOn ? '#030305' : '#111112'));
+    bgGrad.addColorStop(1, isOvertime ? '#180a16' : (xrayOn ? '#090806' : '#19191b'));
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, cw, ch);
+
+    ctx.fillStyle = isOvertime ? 'rgba(229, 83, 75, 0.08)' : (xrayOn ? 'rgba(232, 245, 163, 0.06)' : 'rgba(255, 255, 255, 0.035)');
+    for (let x = 24; x < cw; x += 48) {
+      for (let y = 24; y < ch; y += 48) ctx.fillRect(x, y, 2, 2);
+    }
+
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = isOvertime ? '#130914' : (xrayOn ? '#050507' : '#1b1b1d');
+    ctx.fillRect(b.x0, b.y0, bw, bh);
+    ctx.strokeStyle = isOvertime ? 'rgba(229, 83, 75, 0.80)' : (xrayOn ? 'rgba(232, 245, 163, 0.68)' : 'rgba(255, 255, 255, 0.12)');
+    ctx.lineWidth = isOvertime ? 2.6 : 2;
+    ctx.strokeRect(b.x0 - 1, b.y0 - 1, bw + 2, bh + 2);
+
+    ctx.strokeStyle = isOvertime ? 'rgba(229, 83, 75, 0.14)' : (xrayOn ? 'rgba(232, 245, 163, 0.08)' : 'rgba(255, 255, 255, 0.05)');
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= cols; i++) {
+      const gx = xStart + cell * i;
+      ctx.beginPath(); ctx.moveTo(gx, b.y0); ctx.lineTo(gx, b.y1); ctx.stroke();
+    }
+    for (let j = 0; j <= rows; j++) {
+      const gy = yStart + cell * j;
+      ctx.beginPath(); ctx.moveTo(b.x0, gy); ctx.lineTo(b.x1, gy); ctx.stroke();
+    }
+    ctx.font = '600 8px "Inter", -apple-system, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.13)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    for (let i = 0; i < cols; i++) {
+      for (let j = 0; j < rows; j++) {
+        ctx.fillText(`${String.fromCharCode(65 + i)}${j + 1}`, xStart + cell * i + 4, yStart + cell * j + 4);
+      }
+    }
+
+    // Walls (baked once per maze/wallbreak into offscreen static cache)
+    if (xrayOn) {
+      ctx.fillStyle = isOvertime ? '#ee7a73' : '#e8f5a3';
+      for (const w of walls) ctx.fillRect(w.x0, w.y0, w.x1 - w.x0, w.y1 - w.y0);
+    } else {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+      for (const w of walls) {
+        ctx.fillRect(w.x0 + 1, w.y0 + 2, w.x1 - w.x0, w.y1 - w.y0);
+      }
+      ctx.fillStyle = isOvertime ? '#2a1626' : '#3a3a3e';
+      for (const w of walls) {
+        ctx.fillRect(w.x0, w.y0, w.x1 - w.x0, w.y1 - w.y0);
+      }
+      ctx.fillStyle = isOvertime ? '#ee7a73' : '#5e5e64';
+      for (const w of walls) {
+        ctx.fillRect(w.x0, w.y0, w.x1 - w.x0, Math.min(1.2, w.y1 - w.y0));
+      }
+    }
+
+    ctx.strokeStyle = isOvertime ? '#f0a43a' : (xrayOn ? 'rgba(232, 245, 163, 0.75)' : 'rgba(232, 245, 163, 0.7)');
+    ctx.lineWidth = 2.4;
+    const bLen = 16;
+    for (const [cx, cy, dx, dy] of [
+      [b.x0 + 6, b.y0 + 6, 1, 1],
+      [b.x1 - 6, b.y0 + 6, -1, 1],
+      [b.x0 + 6, b.y1 - 6, 1, -1],
+      [b.x1 - 6, b.y1 - 6, -1, -1],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + dx * bLen, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + dy * bLen);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function getStaticLayerCanvas(cw, ch, ox, oy, scale, header, walls, wallVer, xrayOn, boardRect, curCols, curRows, isOvertime) {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    const dimTag = `${Math.round(boardRect.x1 - boardRect.x0)}x${Math.round(boardRect.y1 - boardRect.y0)}`;
+    const key = `cyber:${xrayOn ? 1 : 0}:${isOvertime ? 1 : 0}:${dimTag}:${cw}x${ch}:${header.roundNo}:${header.gameNo}:${header.seed}:${wallVer}`;
+    if (staticLayerCache.key === key && staticLayerCache.canvas) return staticLayerCache.canvas;
+    const off = document.createElement('canvas');
+    off.width = cw;
+    off.height = ch;
+    const octx = off.getContext('2d');
+    if (!octx) return null;
+    drawCyberStaticLayer(octx, cw, ch, ox, oy, scale, header, walls, xrayOn, boardRect, curCols, curRows, isOvertime);
+    staticLayerCache.key = key;
+    staticLayerCache.canvas = off;
+    return off;
+  }
+
+  function weaponFx(weapon, frame) {
+    const arr = TANK_ANIMS[weapon] || TANK_ANIMS.Default;
+    return arr[Math.min(frame || 0, arr.length - 1)] || 18.3;
+  }
+
+  // ────────────────────────── X-Ray Trajectory Projection ──────────────────────────
+  function pointToTankDist(px, py, tank) {
+    const rad = tank.a * DEG, c = Math.cos(rad), s = Math.sin(rad);
+    const dx = px - tank.x, dy = py - tank.y;
+    const lx = dx * c + dy * s, ly = -dx * s + dy * c;
+    return Math.hypot(Math.max(0, Math.abs(lx) - 12), Math.max(0, Math.abs(ly) - 9.7));
+  }
+
+  function projectBulletPath(bx, by, vx, vy, r, walls, focusTank, maxSec = 1.0) {
+    const pts = [[bx, by]];
+    let x = bx, y = by, cvx = vx, cvy = vy;
+    let minTankDist = focusTank ? pointToTankDist(x, y, focusTank) - r : 999;
+    const steps = Math.round(maxSec * 60);
+    for (let st = 0; st < steps; st++) {
+      const sp = Math.hypot(cvx, cvy) / 60;
+      const n = Math.max(1, Math.ceil(sp / 2.2));
+      const dt = (1 / 60) / n;
+      for (let i = 0; i < n; i++) {
+        x += cvx * dt;
+        y += cvy * dt;
+        for (const w of walls) {
+          const x0 = w.x0 - r, x1 = w.x1 + r, y0 = w.y0 - r, y1 = w.y1 + r;
+          if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+          const dl = x - x0, dr = x1 - x, dt2 = y - y0, db = y1 - y;
+          const m = Math.min(dl, dr, dt2, db);
+          let nx = 0, ny = 0;
+          if (m === dl) nx = -1; else if (m === dr) nx = 1; else if (m === dt2) ny = -1; else ny = 1;
+          x += nx * m; y += ny * m;
+          const d = cvx * nx + cvy * ny;
+          if (d < 0) { cvx -= 2 * d * nx; cvy -= 2 * d * ny; pts.push([x, y]); }
+        }
+        if (focusTank) {
+          const d = pointToTankDist(x, y, focusTank) - r;
+          if (d < minTankDist) minTankDist = d;
+        }
+      }
+    }
+    pts.push([x, y]);
+    return { pts, minTankDist };
+  }
+
+  function pickXRayFocusTank(frame) {
+    const alive = (frame?.tanks || []).filter(t => t.alive);
+    if (!alive.length) return null;
+    if (xrayState.pinnedSeatId) {
+      const pinned = alive.find(t => t.seatId === xrayState.pinnedSeatId);
+      if (pinned) return pinned;
+    }
+    let best = alive[0];
+    let bestPx = best.minPx ?? 99;
+    for (const t of alive) {
+      const m = t.minPx ?? 99;
+      if (m < bestPx) {
+        bestPx = m;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  // ────────────────────────── Cyber Theme Tank & Scene ──────────────────────────
+  function drawCyberTank(ctx, t, colArr, name, timeSec, isFocused) {
+    const [r, g, b] = pctToTuple(colArr);
+    const accent = `rgb(${r},${g},${b})`;
+    // Vivid armor hue without washing all tanks into cool slate-blue
+    const hull = `rgb(${Math.min(255, Math.round(r * 0.72 + 12))},${Math.min(255, Math.round(g * 0.72 + 12))},${Math.min(255, Math.round(b * 0.72 + 12))})`;
+    const dark = `rgb(${Math.round(r * 0.28)},${Math.round(g * 0.28)},${Math.round(b * 0.28)})`;
+
+    if (isFocused) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(232, 245, 163, 0.92)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 23, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (t.danger >= 75) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(229, 83, 75, 0.92)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 20.5 + Math.sin(timeSec * 12) * 1.4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(t.x, t.y);
+
+    // Ground aura in tank's distinct team hue
+    const grad = ctx.createRadialGradient(0, 0, 3, 0, 0, 23);
+    grad.addColorStop(0, `rgba(${r},${g},${b},0.36)`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 23, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.rotate(t.a * DEG);
+
+    // Tracks
+    ctx.fillStyle = '#141415';
+    ctx.strokeStyle = `rgba(${r},${g},${b},0.55)`;
+    ctx.lineWidth = 0.95;
+    roundRect(ctx, -12.4, -9.8, 23.9, 4.3, 1.6); ctx.fill(); ctx.stroke();
+    roundRect(ctx, -12.4, 5.2, 23.9, 4.3, 1.6); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.20)';
+    ctx.lineWidth = 0.7;
+    for (let x = -10.2; x < 11; x += 3.4) {
+      ctx.beginPath(); ctx.moveTo(x, -9.3); ctx.lineTo(x, -6.0); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, 5.7); ctx.lineTo(x, 9.0); ctx.stroke();
+    }
+
+    // Armor hull
+    ctx.fillStyle = hull;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.6;
+    roundRect(ctx, -11.2, -6.4, 21.4, 12.6, 2.6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Weapon barrel
+    const fx = weaponFx(t.weapon, t.frame);
+    ctx.fillStyle = '#e6e6e8';
+    ctx.strokeStyle = dark;
+    if (t.weapon === 'GatlingGun') {
+      for (const y of [-2.2, 0, 2.2]) ctx.fillRect(2, y - 0.7, fx - 2, 1.4);
+      ctx.fillStyle = '#f0a43a';
+      ctx.fillRect(fx - 3.5, -3.2, 2, 6.4);
+    } else if (t.weapon === 'Tribullet') {
+      for (const a of [-10, 0, 10]) {
+        ctx.save(); ctx.rotate(a * DEG); ctx.fillRect(2, -1, fx - 2, 2); ctx.restore();
+      }
+    } else if (t.weapon === 'FragBomb') {
+      ctx.fillRect(2, -2.6, fx - 5, 5.2);
+      ctx.fillStyle = '#ee7a73';
+      ctx.beginPath(); ctx.arc(fx - 2.5, 0, 3.5, 0, Math.PI * 2); ctx.fill();
+    } else if (t.weapon === 'HomingMissile' || t.weapon === 'RCMissile') {
+      ctx.fillStyle = '#2a2a2d';
+      ctx.fillRect(1, -3.5, 12, 7);
+      if (!t.frame) {
+        ctx.fillStyle = t.weapon === 'RCMissile' ? '#6fd3e0' : '#f08a3a';
+        ctx.beginPath(); ctx.moveTo(12, -2.5); ctx.lineTo(fx, 0); ctx.lineTo(12, 2.5); ctx.closePath(); ctx.fill();
+      }
+    } else if (t.weapon === 'DeathRay') {
+      ctx.fillRect(2, -1.4, fx - 5, 2.8);
+      ctx.strokeStyle = '#d07be8';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(fx + 2.5, 0, 5.5, Math.PI * 0.68, Math.PI * 1.32); ctx.stroke();
+    } else if (t.weapon === 'WallBreaker') {
+      ctx.fillRect(2, -1.6, fx - 7, 3.2);
+      ctx.fillStyle = '#e6e6e8';
+      ctx.beginPath(); ctx.moveTo(fx - 7, -3.8); ctx.lineTo(fx + 1, 0); ctx.lineTo(fx - 7, 3.8); ctx.closePath(); ctx.fill();
+    } else if (t.weapon === 'Mines') {
+      ctx.fillStyle = '#3a3a3d';
+      ctx.beginPath(); ctx.arc(-7.2, 0, 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e5534b';
+      ctx.beginPath(); ctx.arc(-7.2, 0, 1.2, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillRect(2, -1.6, fx - 2, 3.2);
+    }
+
+    // Turret cap
+    ctx.fillStyle = '#111112';
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(-1, 0, 5.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.beginPath(); ctx.arc(-1, 0, 2.4, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    // Overhead dark tactical nametag pill with team color swatch
+    ctx.save();
+    ctx.translate(t.x, t.y - 20);
+    const tag = t.danger >= 75 ? `${name} · 危${t.danger}%` : name;
+    ctx.font = '650 9.5px "Inter", -apple-system, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
+    const tw = ctx.measureText(tag).width;
+    const pw = tw + 20, ph = 14;
+    ctx.fillStyle = 'rgba(20, 20, 21, 0.88)';
+    ctx.strokeStyle = t.danger >= 75 ? 'rgba(229, 83, 75, 0.9)' : `rgba(${r},${g},${b},0.85)`;
+    ctx.lineWidth = 1.1;
+    roundRect(ctx, -pw / 2, -ph / 2, pw, ph, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    roundRect(ctx, -pw / 2 + 3.5, -3.2, 6, 6.4, 1.5);
+    ctx.fill();
+    ctx.fillStyle = '#f2f2f2';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tag, -pw / 2 + 12.5, 0.5);
+    ctx.restore();
+  }
+
+  function renderCyberScene(ctx, canvas, header, frame) {
+    const b = frame?.activeBoard || header.board;
+    const curCols = frame?.activeCols || header.cols || 9;
+    const curRows = frame?.activeRows || header.rows || 9;
+    const isOvertime = !!frame?.isOvertime;
+    const bw = b.x1 - b.x0;
+    const bh = b.y1 - b.y0;
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const pad = 28;
+    const scale = Math.min((cw - pad * 2) / bw, (ch - pad * 2) / bh);
+    const sx = vfx.shake ? (Math.random() - 0.5) * vfx.shake : 0;
+    const sy = vfx.shake ? (Math.random() - 0.5) * vfx.shake : 0;
+    const baseOx = (cw - bw * scale) / 2 - b.x0 * scale;
+    const baseOy = (ch - bh * scale) / 2 - b.y0 * scale;
+    const ox = baseOx + sx;
+    const oy = baseOy + sy;
+
+    lastTransform.ox = baseOx;
+    lastTransform.oy = baseOy;
+    lastTransform.scale = scale;
+
+    const walls = frame?.activeWalls || header.walls || [];
+    const wallVer = frame?.wallVer != null ? frame.wallVer : walls.length;
+    const xrayOn = xrayState.enabled;
+
+    const cachedStatic = getStaticLayerCanvas(cw, ch, baseOx, baseOy, scale, header, walls, wallVer, xrayOn, b, curCols, curRows, isOvertime);
+    if (cachedStatic) {
+      if (sx || sy) {
+        ctx.fillStyle = isOvertime ? '#0d060e' : (xrayOn ? '#030305' : '#111112');
+        ctx.fillRect(0, 0, cw, ch);
+      }
+      ctx.drawImage(cachedStatic, sx, sy);
+    } else {
+      drawCyberStaticLayer(ctx, cw, ch, ox, oy, scale, header, walls, xrayOn, b, curCols, curRows, isOvertime);
+    }
+
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(scale, scale);
+
+    // Scorch scars
+    for (const sc of vfx.scars) {
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+      ctx.beginPath(); ctx.arc(sc.x, sc.y, 12, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(27, 27, 29, 0.35)';
+      ctx.beginPath(); ctx.arc(sc.x, sc.y, 18, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // WallBreaker aiming beams
+    for (const seg of frame?.wbLines || []) {
+      if (!seg || seg.length < 4) continue;
+      ctx.strokeStyle = 'rgba(74, 168, 216, 0.88)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(seg[0], seg[1]);
+      ctx.lineTo(seg[2], seg[3]);
+      ctx.stroke();
+    }
+
+    const tSec = frame?.t || 0;
+
+    // Powerups
+    for (const p of frame?.powerups || []) {
+      const [px, py, wpn] = p;
+      const wm = WEAPON_META[wpn] || { short: wpn, color: '#4aa8d8' };
+      const pulse = 1 + 0.07 * Math.sin(tSec * 6);
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.scale(pulse, pulse);
+      ctx.globalAlpha = 0.24;
+      ctx.fillStyle = wm.color;
+      roundRect(ctx, -14, -14, 28, 28, 7); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#1b1b1d';
+      ctx.strokeStyle = wm.color;
+      ctx.lineWidth = 1.6;
+      roundRect(ctx, -11, -11, 22, 22, 5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = wm.color;
+      ctx.font = '650 7.5px "Inter", -apple-system, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText((wm.short || wm.label || wpn).slice(0, 2), 0, 0.5);
+      ctx.restore();
+    }
+
+    // Mines
+    for (const m of frame?.mines || []) {
+      const [mx, my, armed, , owner] = m;
+      const col = owner ? seatColorCss(header, owner) : '#e5534b';
+      ctx.save();
+      ctx.globalAlpha = armed ? 0.95 : 0.45;
+      ctx.fillStyle = '#2a2a2d';
+      ctx.strokeStyle = armed ? '#e5534b' : col;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(mx, my, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = armed && Math.sin(tSec * 8) > 0 ? '#e5534b' : col;
+      ctx.beginPath(); ctx.arc(mx, my, 2.4, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    // X-Ray 1.0s bullet trajectory projection
+    const rawBullets = frame?.bullets || [];
+    const focusTank = xrayOn ? pickXRayFocusTank(frame) : null;
+    let xrayThreatCount = 0;
+    let xrayMinPx = focusTank ? (focusTank.minPx ?? 99) : 99;
+    let xrayClosestBullet = null;
+
+    if (xrayOn && frame?.bulletVels) {
+      for (let i = 0; i < rawBullets.length; i++) {
+        const bl = rawBullets[i];
+        const vel = frame.bulletVels[i];
+        if (!vel) continue;
+        const [bx, by, br] = bl;
+        const [vx, vy] = vel;
+        if (Math.hypot(vx, vy) < 10) continue;
+        const proj = projectBulletPath(bx, by, vx, vy, Math.max(2.5, br), walls, focusTank, 1.0);
+        const curD = focusTank ? pointToTankDist(bx, by, focusTank) - br : 99;
+        if (curD < xrayMinPx) {
+          xrayMinPx = Math.max(0, curD);
+          xrayClosestBullet = [bx, by];
+        }
+        const isDanger = proj.minTankDist < 18;
+        const isMedium = proj.minTankDist < 72;
+        if (isMedium) xrayThreatCount++;
+        ctx.save();
+        ctx.strokeStyle = isDanger
+          ? 'rgba(229, 83, 75, 0.86)'
+          : isMedium
+            ? 'rgba(248, 250, 252, 0.65)'
+            : 'rgba(232, 245, 163, 0.32)';
+        ctx.lineWidth = isDanger ? 1.5 : 1.0;
+        ctx.setLineDash(isDanger ? [] : [4, 3]);
+        ctx.beginPath();
+        for (let pi = 0; pi < proj.pts.length; pi++) {
+          if (pi === 0) ctx.moveTo(proj.pts[pi][0], proj.pts[pi][1]);
+          else ctx.lineTo(proj.pts[pi][0], proj.pts[pi][1]);
+        }
+        ctx.stroke();
+        if (isMedium) {
+          ctx.setLineDash([]);
+          ctx.strokeStyle = isDanger ? 'rgba(229, 83, 75, 0.65)' : 'rgba(248, 250, 252, 0.45)';
+          ctx.beginPath();
+          ctx.arc(bx, by, 9.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (xrayClosestBullet && focusTank) {
+        ctx.save();
+        ctx.strokeStyle = '#f0a43a';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2.5, 2.5]);
+        ctx.beginPath();
+        ctx.moveTo(focusTank.x, focusTank.y);
+        ctx.lineTo(xrayClosestBullet[0], xrayClosestBullet[1]);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Bullet comet trails (skip under extreme bullet storms to keep locked 60fps)
+    if (rawBullets.length <= 90) {
+      for (const [bKey, pts] of vfx.trails.entries()) {
+        if (pts.length < 2) continue;
+        const owner = Number(bKey.split(':')[0]);
+        const [r, g, bl] = pctToTuple(resolveSeatTuple(header, owner));
+        for (let i = 1; i < pts.length; i++) {
+          ctx.strokeStyle = `rgba(${r},${g},${bl},${(i / pts.length) * 0.55})`;
+          ctx.lineWidth = 2.2 * (i / pts.length);
+          ctx.beginPath();
+          ctx.moveTo(pts[i - 1].x, pts[i - 1].y);
+          ctx.lineTo(pts[i].x, pts[i].y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Bullets (offscreen glow sprites with saturated distinct owner color)
+    for (const bl of rawBullets) {
+      const [bx, by, br, kindCode, owner] = bl;
+      const rgb = pctToTuple(resolveSeatTuple(header, owner));
+      const isFrag = kindCode === 2;
+      const sprite = getBulletSprite(rgb, br, isFrag);
+      if (sprite) {
+        ctx.drawImage(sprite.canvas, bx - sprite.half, by - sprite.half, sprite.drawSize, sprite.drawSize);
+      } else {
+        const col = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        const coreR = Math.max(2.6, br);
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.28;
+        ctx.beginPath(); ctx.arc(bx, by, coreR + 2.8, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(bx, by, coreR, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(bx, by, coreR * 0.45, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Frags
+    for (const fg of frame?.frags || []) {
+      const [fx, fy, fa] = fg;
+      ctx.fillStyle = `rgba(251, 146, 60, ${Math.max(0.15, fa)})`;
+      ctx.beginPath(); ctx.arc(fx, fy, 2.3, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Missiles
+    for (const ms of frame?.missiles || []) {
+      const [mx, my, ma, mk, owner] = ms;
+      const col = mk === 2 && owner ? seatColorCss(header, owner, 1.1) : '#f08a3a';
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.rotate(ma * DEG);
+      ctx.fillStyle = col;
+      ctx.globalAlpha = 0.32;
+      ctx.beginPath(); ctx.moveTo(10.5, 0); ctx.lineTo(-8, -5.2); ctx.lineTo(-5, 0); ctx.lineTo(-8, 5.2); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-6, -3.5); ctx.lineTo(-4, 0); ctx.lineTo(-6, 3.5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+
+    // Death rays
+    for (const ry of frame?.rays || []) {
+      const [rx, ry0, ra, rw] = ry;
+      ctx.save();
+      ctx.translate(rx, ry0);
+      ctx.rotate(ra * DEG);
+      ctx.fillStyle = 'rgba(232, 121, 249, 0.25)';
+      ctx.fillRect(0, -7, rw, 14);
+      ctx.fillStyle = 'rgba(232, 121, 249, 0.85)';
+      ctx.fillRect(0, -3.6, rw, 7.2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, -1.4, rw, 2.8);
+      ctx.restore();
+    }
+
+    // Tanks
+    const nameMap = Object.fromEntries((header.players || []).map(p => [p.seatId, p.tankName]));
+    for (const t of frame?.tanks || []) {
+      if (!t.alive) continue;
+      const colArr = resolveSeatTuple(header, t.seatId);
+      const isFocused = Boolean(xrayOn && focusTank && focusTank.seatId === t.seatId);
+      drawCyberTank(ctx, t, colArr, nameMap[t.seatId] || `#${t.seatId}`, tSec, isFocused);
+    }
+
+    // Sparks & shockwave rings
+    for (const sp of vfx.sparks) {
+      ctx.save();
+      ctx.fillStyle = sp.color;
+      ctx.globalAlpha = Math.max(0, 1 - sp.t / sp.life);
+      ctx.fillRect(sp.x - 1.5, sp.y - 1.5, 3, 3);
+      ctx.restore();
+    }
+    for (const rg of vfx.rings) {
+      const a = Math.max(0, 1 - rg.t / rg.life);
+      ctx.save();
+      ctx.strokeStyle = rg.color;
+      ctx.globalAlpha = a * 0.85;
+      ctx.lineWidth = 2.4 * a;
+      ctx.beginPath(); ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    for (const db of frame?.debris || []) {
+      const [dx, dy, prog] = db;
+      ctx.save();
+      ctx.strokeStyle = `rgba(240, 164, 58, ${Math.max(0, 1 - prog)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(dx, dy, 8 + prog * 34, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    // Update off-canvas X-Ray HUD telemetry summary (rendered outside canvas so zero battlefield is covered)
+    if (xrayOn && focusTank) {
+      lastXRaySummary = {
+        enabled: true,
+        seatId: focusTank.seatId,
+        tankName: nameMap[focusTank.seatId] || `#${focusTank.seatId}`,
+        colorCss: seatColorCss(header, focusTank.seatId, 1.0),
+        pinned: xrayState.pinnedSeatId === focusTank.seatId,
+        threatCount: xrayThreatCount,
+        minPx: xrayMinPx,
+        maneuver: decodeManeuver(focusTank.keys || 0),
+      };
+    } else {
+      lastXRaySummary = { enabled: !!xrayOn };
+    }
+  }
+
+  function renderArenaCanvas(canvas, header, frame, dtReal = 1 / 60) {
+    if (!canvas || !header || !header.board) return;
+    const b = frame?.activeBoard || header.board;
+    ensureHiDpiCanvas(canvas, b.x1 - b.x0, b.y1 - b.y0);
+    if (dtReal !== 0) stepEffects(header, frame, dtReal);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    renderCyberScene(ctx, canvas, header, frame);
+  }
+
+  // Map a pointer position on the canvas to arena (world) coordinates, using the last render transform.
+  function clientToWorld(canvas, clientX, clientY) {
+    if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const cx = ((clientX - rect.left) / rect.width) * canvas.width;
+    const cy = ((clientY - rect.top) / rect.height) * canvas.height;
+    const sc = Math.max(0.01, lastTransform.scale);
+    return { x: (cx - lastTransform.ox) / sc, y: (cy - lastTransform.oy) / sc };
+  }
+
+  function setXRay(flag) {
+    xrayState.enabled = !!flag;
+    if (!xrayState.enabled) {
+      xrayState.pinnedSeatId = 0;
+      lastXRaySummary = { enabled: false };
+    } else {
+      lastXRaySummary = { enabled: true };
+    }
+  }
+
+  function getXRay() {
+    return xrayState.enabled;
+  }
+
+  function getXRaySummary() {
+    return lastXRaySummary;
+  }
+
+  function pinXRayAtCanvas(canvas, header, frame, clientX, clientY) {
+    if (!canvas || !frame || !xrayState.enabled || typeof canvas.getBoundingClientRect !== 'function') return 0;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return 0;
+    const cx = ((clientX - rect.left) / rect.width) * canvas.width;
+    const cy = ((clientY - rect.top) / rect.height) * canvas.height;
+    const wx = (cx - lastTransform.ox) / Math.max(0.01, lastTransform.scale);
+    const wy = (cy - lastTransform.oy) / Math.max(0.01, lastTransform.scale);
+
+    let bestSeat = 0;
+    let bestD = 36;
+    for (const t of frame.tanks || []) {
+      if (!t.alive) continue;
+      const d = Math.hypot(t.x - wx, t.y - wy);
+      if (d < bestD) {
+        bestD = d;
+        bestSeat = t.seatId;
+      }
+    }
+    if (bestSeat) {
+      xrayState.pinnedSeatId = xrayState.pinnedSeatId === bestSeat ? 0 : bestSeat;
+    } else {
+      xrayState.pinnedSeatId = 0;
+    }
+    return xrayState.pinnedSeatId;
+  }
+
+  window.ArenaAudio = ArenaAudio;
+  window.ArenaRenderer = {
+    render: renderArenaCanvas,
+    resetEffects,
+    spawnBurst,
+    seatColorCss,
+    setXRay,
+    getXRay,
+    getXRaySummary,
+    pinXRayAtCanvas,
+    clientToWorld,
+    decodeManeuver,
+    WEAPON_META,
+  };
+  window.renderArenaCanvas = renderArenaCanvas;
+})();
+
+(function () {
+  'use strict';
+
   const DOCS = {"starter-prompt":{"title":"官方初始提示词","content":"# 官方初始规则提示词（基于原项目 PROMPT_template 校准）\n\n> **使用说明**：本提示词保留了原项目官方模板（PROMPT_template.md）约 95% 的全部游戏物理、接口契约、`obs` 结构、引擎逐帧执行顺序与避坑经验，仅将顶部赛制与算力上限同步为当前共创者竞技场标准（**4 轮 × 10 局、单局 120s、动态迷宫、稳态 50ms 沙盒**）。把下面整段发给你的 AI，即可直接生成一版合规且强力的初版 `v0` 代码！\n\n---\n\n```text\n你是一名游戏 AI 工程师。请为一个 2D 迷宫坦克对战游戏编写一个 AI 控制器，交付一个完整、可直接运行的单文件纯 JavaScript 文件 `{{NAME}}.js`。\n\n这是一场多轮实时进化锦标赛：所有参赛者将各自基于同一份游戏规则编写初版程序（v0），并在 4 轮对抗中依据每轮真实战报迭代最多 3 次。赛制如下：\n- 比赛共 4 轮，每轮连打 10 局（共 40 局），无队友自由混战，每局生成全新随机种子迷宫并尽量分散投放出生位置。\n- 随机种子每局公开、可复现；全员默认从第 1 局连续同步观战。\n- 单局最长 **120 秒**：到达 120 秒未分胜负自动结束并判平局。\n- **综合计分公式（适配 N 人局）**：\n  - 有效击败对手：**+3.0 分/次**\n  - 名次顺位分（0 ~ +4.0 分）：按存活名次非线性赋分；**120 秒超时平局时存活者顺位分减半**\n  - 归一化存活占比分：**+2.0 × (存活秒数 / 本局总秒数)**（防止拖满 120 秒刷分）\n  - 阵亡扣分：**-1.0 分**（存活至局终免扣）\n  - 乌龙自杀额外扣分：**-1.5 分/次**（开火炮口顶墙炸膛、被自己子弹反弹击中或遥控导弹飞出界均算自杀）\n  因此**积极击杀 + 保命存活**得分最高，而**同归于尽和自杀极其亏分**。\n\n## 游戏规则\n- 迷宫每格 `72px`，墙厚 `3px`。**地图尺寸随房间人数动态缩放**（`2–6 人` 为 9 列×9 行；`7–9 人` 为 11 列×9 行；`10–16 人` 为 13 列×11 行；更多人数继续等比放大）。**绝对不要写死 9、81 或 650px**，必须始终从 `obs.cols` / `obs.rows` / `obs.cell` / `obs.origin` / `obs.board` 动态读取！\n- 一发命中即死，**自己的子弹也能打死自己**。\n- 场上只剩 1 辆坦克的那一刻，它就赢得这一局（之后就算被自己的子弹打死也不影响胜负）。最后几辆在同一帧同时死亡算平局。\n- 出生点是分散的：引擎按迷宫步数与直线距离尽量让各坦克远离出生。\n- 坐标系：x 向右，y 向下。角度用度数，0° 指向 +x（右），**顺时针为正**，90° 指向下方。\n- 坦克参数：\n  - 车身约 24×19.4 px（碰撞盒 `TANK_BOX`: `cx=-0.45, cy=-0.16, hw=11.95, hh=9.68`）。\n  - 前进/后退速度 125 px/s（加/减速度 200 px/s²），转向速度 240°/s（每帧 ±4°）。\n  - 撞墙会反弹并大幅减速（保留 10% 速度）。\n  - 炮口在车体中心前方 15px。**开火时如果炮口在墙里，坦克当场自杀（turret）。**\n- 普通子弹参数：\n  - 速度约 194.92 px/s，半径 3.5，存活 10 秒。\n  - 碰墙完全弹性反弹，不损失速度，所以子弹会在迷宫里来回弹很久，也很容易反弹回来打中自己。\n  - **子弹无限**：没有弹夹，也不用装填。普通子弹两次开火之间至少隔 0.1 秒（最快每秒 10 发），间隔不到 0.1 秒的开火会被忽略。\n- 道具（可能被关闭，见 `obs.powerupsOn`）：每 12 秒在随机格子刷一个，场上最多 3 个。只有当前武器是 `Default` 时开过去才能捡起。武器的用法如下：\n  - `GatlingGun`：按住 fire，每 0.1 秒一发，散布 ±10°，持续 3 秒（小弹速度 ~198.94 px/s，半径 2，寿命 5 秒）。\n  - `Tribullet`：三发散射（±10° 和 0°）。\n  - `FragBomb`：大弹（速度 ~127.32 px/s，半径 5，寿命 5 秒）。再按一次 fire 引爆，炸出 25–30 片弹片（速度 200 px/s）。\n  - `HomingMissile`：速度 120 px/s，先直飞 2 秒，然后追踪最近的坦克，**包括发射者自己**。\n  - `RCMissile`：速度 150 px/s，发射后坦克不能移动，用 left/right 操控导弹转向，最长 15 秒，**飞出地图外墙边界会导致发射者自杀**。此时 `me.steeringMissile` 为 true。\n  - `Mines`：放下的地雷 2 秒后武装，非友方坦克重新踩上延爆 0.35 秒炸出 30–35 片破片。\n  - `WallBreaker`：拆掉炮管前方的一段内墙，外框拆不掉。\n  - `DeathRay`：蓄力 1.5 秒后发射，自动拐弯追踪最近的敌人，并且穿墙。\n\n## 接口与沙盒规范（必须严格遵守）\n游戏沙盒会注入全局对象 `TT`（无论 `registerAI` 传入什么名字，平台会自动重映射为当前房间你的专属席位 ID，绝不与他人重名冲突）：\n\nTT.registerAI('{{NAME}}', {\n  thinkEvery: 0,            // 决策间隔，单位秒；0 = 每帧（60fps）调用一次\n  init(info) {},            // 每局开始时调用：info = { id, mode, round, state }\n  act(obs, state) {         // 每次决策调用，返回本帧\"按住\"的虚拟按键\n    return { up: false, down: false, left: false, right: false, fire: false };\n  },\n});\n\n- 返回值说明：\n  - `up` / `down`：前进 / 后退。\n  - `left` / `right`：逆时针 / 顺时针转向。\n  - `fire`：**只在从 false 变成 true 的那一帧开火**（模拟按键按下），所以连发时中间必须有一帧 false。唯一例外是 `GatlingGun`：按住 fire 就会连续射击。\n- `state`：每辆坦克独立的空对象，每小局重置。可以用来存记忆与地图缓存。\n- `act` 必须是**同步函数**。只能用单文件纯 JavaScript（ES2020+），禁止 `require` / `import` / `fetch` / `eval` / `Function` / `window` / `document` / `process` / `setTimeout`。可用 `Math.random`（沙盒内已做席位隔离定种子）。\n- **算力硬预算**：脚本加载与 `init` 上限 `500ms`；前 5 帧冷启动热身单帧上限 `150ms`；稳态单帧思考硬超时 **`50ms`**；标准迷宫预检要求 120 帧内 0 超时、0 报错且平均耗时 `≤ 8ms/帧`（建议目标 `< 4ms/帧`）。单帧超时会被沙盒强制中止并判该帧松键静止。\n\n## obs 的结构（每次调用都是新只读快照）\n{\n  me: 2,                         // 我的玩家编号 (1..N)\n  time: 12.3, round: 1, mode: 4, powerupsOn: true,   // mode = 本局参战人数 N\n  cols: 9, rows: 9,              // 迷宫列数、行数（2-6人为 9x9，7-9人为 11x9，10-16人为 13x11）\n  board: { x0: 233.5, y0: 66.6, x1: 883.5, y1: 716.6 },\n  cell: 72, origin: { x: 234.46, y: 67.58 },   // 第 (i,j) 格中心 = (origin.x + 72*(i+0.5), origin.y + 72*(j+0.5))，i ∈ 0..cols-1，j ∈ 0..rows-1\n  maze: [[ \"RD\", \"D\", ... ], ...],              // maze[x][y]，x ∈ 0..cols，y ∈ 0..rows；字符串里的 U/R/D/L 表示从该柱子往上/右/下/左有一段墙\n  walls: [{ x0, y0, x1, y1 }, ...],             // 所有墙段与墙柱的轴对齐矩形，可直接用于视线、反弹射线检测（若使用空间缓存，需检测 walls.length 变化重建以适配拆墙器）\n  tanks: [{ id, name, me, alive, x, y, angle, speed, weapon, canFire, steeringMissile }],\n        // 平台同时额外提供 obs.self 和 obs.enemies 只读快捷字段\n  bullets: [{ x, y, vx, vy, r, kind, owner, age }],\n  missiles: [{ x, y, angle, speed, kind, owner, homing, target }],\n  mines: [{ x, y, owner, armed }],\n  powerups: [{ x, y, weapon }],\n  deathRays: 0\n}\n\n格子 (i,j) 四周的墙按下面的规则判断：\n- 上墙：`maze[i][j]` 含 `R`。\n- 下墙：`maze[i][j+1]` 含 `R`。\n- 左墙：`maze[i][j]` 含 `D`。\n- 右墙：`maze[i+1][j]` 含 `D`。\n\n## 引擎细节（决定生死的隐性规则）\n- **每一帧的执行顺序**：先调用你的 `act()`，然后转向（±4°/帧），再移动，最后才开火。所以本帧开火时，子弹出射的角度和位置是**转完、走完之后**的，不是 `obs` 里给的当前角度和位置。如果用当前角度检查炮口是否在墙里，可能漏掉“转完后炮口进了墙”导致开局炸膛自杀。\n- **数值精度**：`obs.time` 只精确到 0.1 秒，坐标和角度只精确到 0.1。如果需要每帧的时间，请自己计数（每帧 1/60 秒）。\n- **敌人速度**：`obs` 里没有直接给出敌人的速度，可以用相邻两帧的坐标差来估算。\n\n## 已知的坑\n- 同时在场自己的子弹太多，在迷宫里来回反弹极易误杀自己。\n- 贴墙开火直接判炮口炸膛自杀（`-1.0 - 1.5 = -2.5` 分起步）。\n- 开火后站在原地不动极易被原路或 1 跳反弹弹打死。\n- 自己发射的 `HomingMissile` 两秒后会追踪距离它最近的坦克，可能是你自己。\n\n## 目标：在 120 秒高烈度混战中拿综合最高分\n建议实现以下核心能力，按优先级排列：\n1. **躲子弹**：模拟未来 1.0–1.5 秒内附近子弹（含自己的子弹）与 `walls` 反弹轨迹；尽量用小幅侧移、急停、微转向脱险，别一躲就逃出战区。\n2. **反弹瞄准**：枚举可达朝向角，用射线 + 墙面反射模拟 0–2 次（乃至多阶）反弹，找到命中敌人且不会先打中自己的角度再开火。\n3. **动态寻路与缓存**：按 `obs.cols × obs.rows` 建格子图跑 BFS/A* 接近敌人，并对 `obs.walls` 建立空间分桶缓存（仅在尺寸或 `walls.length` 变化时重建），保证单帧 `< 6ms`。\n4. **安全开火**：模拟“本帧转完走完后”的炮口位置不在任何墙矩形内才开火，避免贴墙炸膛。\n5. **用好道具**：激光/追踪/遥控导弹/破片/三连发发挥威力，不会用的道具尽快脱手换回灵活的主炮。\n6. **卡住检测**：连续多帧坐标几乎不动时后退并大角度脱困。\n\n## 交付要求\n- 只输出完整、可直接运行的单文件 `{{NAME}}.js` 代码，加简短中文注释，不省略任何函数。\n- 文件大小不超过 `512 KB`，对 `obs` 内任何数组为空做好防御判空，我方已死亡时直接返回全 `false`。\n```\n"},"rules":{"title":"赛程与规则","content":"# 赛程与比赛规则（共创者真人竞技版）\n\n> **核心宗旨**：验证每位共创者**仅凭真实对抗遥测、在有限时间内迭代算法**的工程能力与策略含金量。全程同场同步开打、算法隔离执行、严禁场外私下刷参。\n\n---\n\n## 一、赛事总览\n\n| 项目 | 正式约定标准 |\n|---|---|\n| **总轮次** | **4 轮**（`R1` → `R2` → `R3` → `R4`） |\n| **每轮局数** | 每轮固定连打 **10 局**，全赛共 **40 局**（默认从第 1 局连续同步播放，房主可调 `1×/2×/4×` 倍速或跳局） |\n| **迭代次数** | **最多 3 次迭代**（`v0` 打 R1 → 第1次迭代传 `v1` 打 R2 → 第2次迭代传 `v2` 打 R3 → 第3次迭代传 `v3` 打 R4） |\n| **轮间迭代限时** | 默认并封顶 **最长 60 分钟**（建房可设 `5–60` 分钟；全员提前点「准备」可随时提前开打） |\n| **单局最长时间** | 常规固定 **120 秒**（`7200` 物理帧 @ `60 Hz`）；若开启**平局高爆加时赛**（默认开启），`120s` 仍有 ≥2 辆存活则立刻缩小至微型少墙高爆迷宫进行 **45 秒**死斗决胜（若加时结束仍≥2 辆存活则判超时平局） |\n| **房间人数** | 默认 4 人，建房自由设定（2 人以上），**备战与轮间扩容无上限**；缩容不可少于当前房间已入座人数 |\n| **赛制模式** | **同步单场制**（不支持跨天异步暂停；断线可凭本地凭证自动重连） |\n\n---\n\n## 二、房间流程与人数动态规则\n\n### 1. 创建与加入\n- **创建房间**：房主选择初始席位人数、轮间迭代限时（最长 60 分钟）、是否开启战场随机道具、以及是否开启阶梯加权，生成 **6 位房间号** 与直达邀请链接。\n- **加入房间**：\n  - **参战席**：上传算法、独立计分、领取每轮专属诊断包。\n  - **观战席**：实时同步看比赛与战绩榜，无需上传代码。\n\n### 2. 人数调整与地图自适应\n- 房主可在 **第 1 轮备战室** 或 **任意轮间迭代期** 随时调整房间席位：\n  - **扩容（`+`）**：**不设人数上限**，随时可加位让新共创者入场。\n  - **缩容（`-`）**：允许删减空余席位，但**不能小于当前房间内已入座的选手总数**（最低 `2` 人）。\n- 为避免大混战拥挤或双人局太空旷，默认按当前参战人数 `N` 自动选图；**房主也可在备战期 / 轮间迭代期随时手动指定固定地形尺寸**（`5×5` / `7×7` / `9×5` / `9×9` / `11×9` / `13×11`）：\n\n| 当前参战人数 `N` | 迷宫网格 (`cols × rows`) | 单格尺寸 (`TILE`) | 物理边框宽×高 |\n|---|---|---|---|\n| `2 – 6 人` | **`9 × 9`** | `72 px` | `650 × 650 px` |\n| `7 – 9 人` | **`11 × 9`** | `72 px` | `794 × 650 px` |\n| `10 – 16 人` | **`13 × 11`** | `72 px` | `938 × 794 px` |\n| `17 人及以上` | **`ceil(sqrt(N×12)) × ceil(sqrt(N×9))`** | `72 px` | 自适应等比放大 |\n\n- 每局均使用房间公开递增随机 `Seed` 生成全新迷宫，并通过迷宫步数 + 直线双重距离校验将各坦克随机投放在尽量远离彼此的出生格。\n\n### 3. 准备、沿用与超时规则\n1. **上传体检即绑定**：上传 `.js` 算法后必须通过 **3 秒标准迷宫预检**（含真实内墙但不含任何对手；要求 120 帧内 **0 报错、0 超时**，均帧 **`≤ 8 ms`**，稳态单帧 **`≤ 50 ms`** / 前 5 帧热身 **`≤ 150 ms`**，加载与 `init` **`≤ 500 ms`**），才可点击「准备」。\n2. **可选跳过迭代**：某轮觉得当前版本已够稳，无需强改，直接点击 **「沿用上一版代码」** 即可秒速准备。\n3. **迭代倒计时到期**：若 `60 分钟` 倒计时归零时仍有选手未提交新版，系统**自动沿用其上一轮代码**并立即开启下一轮 10 局对战。\n\n---\n\n## 三、严禁场外数据的公平性铁律\n\n本赛制的核心看点是**“同题同条件下的真实进化速度”**，所有共创者须严格遵守以下 4 条公平规则：\n\n1. **赛前离线练兵与严禁赛中场外刷参**：\n   - **赛前本地练兵**：如需在开赛前测试基础能力、阅读全部规范或跑 3 秒迷宫体检，请直接使用离线本地文件 `tank_practice_offline.html`（完全本地运行、零公网流量，内置全部 11 位原作者参考 AI，含最新 `fablev2`），不要在正式服务器上反复挂机练习。\n   - **赛中迭代纪律**：开赛后轮间 `v0 → v1 → v2 → v3` 迭代，**只能依据本房间前序已完成轮次（`1..r`）官方分发的数据包**，配合你自己的大脑或任意 AI 对话进行逻辑推理、Bug 修复与策略改写；**严格禁止**在比赛期间把对手风格带到本机离线跑成百上千局模拟赛来暴力搜索参数、刷网格权重或训练表。\n2. **预检零对手机密泄露**：上传代码的 3 秒沙盒体检仅在**空白单人测试场**中校验语法、接口、耗时与基本移动开火能力，绝不注入其他玩家算法。\n3. **赛程中源码严格保密**：第 1–4 轮期间，大厅仅公开每台坦克的名称、所选基座模型、版本号（`v0..v3`）、**代码改动行数（`+新增 / -删除`）** 与选手自填的迭代简述；**互不可见源码**。\n4. **全 4 轮完赛后按入场授权决定是否公开源码**：进入房间创建/加入界面时，参赛选手可自主决定是否勾选 **「同意赛后公开源码」**（默认不勾选）。第 4 轮第 10 局打完进入总结算后，**仅入场前主动勾选同意公开的选手**会解锁 `v0 → v3` 源码进化轨迹互赏与下载；未勾选同意的选手其源码在服务端彻底屏蔽下发、赛后继续严格保密。\n\n---\n\n## 四、综合计分公式与排名规则\n\n本赛制采用 **“击败 + 顺位 + 归一化存活占比 − 阵亡 − 乌龙自杀惩罚”** 的单局综合计分模型，既奖励正面击杀，也避免全员缩角落拖满 120 秒刷生存分。\n\n### 1. 单局计分公式（适配任意 `N` 人局）\n\n$$\\text{单局原始分} = 3.0 \\times \\text{Kills} + 4.0 \\times \\left(\\frac{N - \\text{Rank}}{N - 1}\\right)^{1.5} \\times k_{\\text{timeout}} + 2.0 \\times \\frac{T_{\\text{alive}}}{T_{\\text{game}}} - 1.0 \\times \\text{Dead} - 1.5 \\times \\text{Suicides}$$\n\n各分项精确定义：\n- **有效击败（`+3.0 / 次`）**：击毁非己方坦克计 1 次；同归于尽时双方各自算一次有效击败，但**自杀不计击败分**。\n- **名次顺位分（`0.0 ~ +4.0`）**：\n  - 唯一存活吃鸡者为 `Rank = 1`，拿满 **`+4.00`**（`k_timeout = 1.0`）；最后一名为 `Rank = N`，拿 **`0.00`**；\n  - 若到达 **`120s` 上限** 仍有多人存活，判为**超时平局（不计吃鸡 `won`）**：存活者均分靠前名次的平均值，且**顺位分减半（`k_timeout = 0.5`）**，呼应原版“超时平局不算赢、鼓励主动进攻”的原则；\n  - 同帧阵亡者亦均分所占名次的平均值。\n- **归一化存活时间分（`0.0 ~ +2.0`）**：按个人存活秒数占本局总时长的比例赋分（例如局总长 `25s` 活到最后得 `+2.00`；活了 `12.5s` 得 `+1.00`），彻底杜绝“故意拖 120 秒刷秒数”。\n- **阵亡惩罚（`-1.0`）**：本局被淘汰扣 `1.0` 分；存活至局终（含 120s 超时存活）记 `0` 扣分。\n- **乌龙自杀额外惩罚（`-1.5 / 次`）**：开火时炮口顶墙炸膛、被自己射出的子弹反弹打死、或遥控导弹飞出地图边缘自爆，除阵亡 `-1.0` 外**额外再扣 `1.5` 分**。\n\n### 2. 计分算例演示（以 4 人混战局为例）\n- **情况 A（强攻吃鸡）：A 拿 3 杀存活吃鸡，整局 32 秒**\n  - `3×3.0 (击败) + 4.0 (第1名) + 2.0×1.0 (存活100%) - 0 = +15.00 分`\n- **情况 B（第 2 名惜败）：B 拿 1 杀活到 28/32 秒被击杀**\n  - `1×3.0 + 4.0×((4-2)/3)^1.5 (约2.18) + 2.0×0.875 (1.75) - 1.0 (阵亡) = +5.93 分`\n- **情况 C（落地炮口顶墙自爆）：C 在第 2/32 秒炮口插墙自杀**\n  - `0 + 0 (第4名) + 2.0×(2/32) (0.13) - 1.0 (阵亡) - 1.5 (自杀) = -2.37 分`\n\n### 3. 四轮总分与同分决胜优先级\n- **默认模式（均权累计）**：4 轮 × 10 局 = 40 局单局得分直接相加。\n- **可选模式（阶梯翻盘，建房时勾选）**：R1–R4 单局倍率依次为 `1.0×`、`1.1×`、`1.25×`、`1.5×`。\n- **总分相同依次比较**：① 总有效击败数多者胜 → ② 总死亡数少者胜 → ③ 场均存活时间占比高者胜。\n\n### 4. 赛终荣誉称号\n- **总冠军**：4 轮累计总积分第 1 名\n- **最强迭代进化奖**：第 4 轮得分相对第 1 轮净增量最大者\n- **几何狙神奖**：40 局总有效击败最高者\n- **艺术自爆奖**：累计自杀次数最多者\n- **极致算力奖**：总榜前 50% 强手中单帧平均耗时最低者\n"},"code-spec":{"title":"AI 代码规范","content":"# AI 代码规范与物理环境白皮书\n\n> 本规范基于竞技场核心物理引擎（game.js）逐行校准。所有参赛算法须严格符合本规范，方可在 3 秒沙盒预检与正式对战中稳定运行。\n\n---\n\n## 一、五条铁律（必看）\n\n1. **单文件纯 JavaScript（ES2020+）**：所有逻辑与辅助函数必须自包含在一个 `.js` 文件内（大小上限 **`512 KB`**），只允许标准 JS 内置对象（`Math`、`Float64Array`、`Int32Array`、`Map`、`Set` 等）。\n2. **严禁外部依赖与逃逸**：禁止 `require()`、`import`、网络请求（`fetch` / `WebSocket`）、读写文件系统、访问 `process`、`eval` / `new Function` 或原型链逃逸。\n3. **禁止写死地图尺寸**：房间人数变化时迷宫会自适应扩大。**严禁在代码里硬编码 `9×9` 或 `650 px`**，必须从每帧传入的 `obs.cols`、`obs.rows`、`obs.cell`、`obs.origin`、`obs.board`、`obs.walls` 动态读取。\n4. **单帧算力预算**：脚本加载与 `init` 初始化上限均为 **`500 ms`**，前 5 帧冷启动热身单帧上限 **`150 ms`**，稳态单帧思考硬超时为 **`50 ms`**（局内触发熔断上限为累计 40 次超时）；标准迷宫预检要求 120 帧内 **0 超时、0 报错且平均耗时 `≤ 8 ms/帧`**（建议平时控制在 **`< 4 ms/帧`**）。单帧超时会强制本帧松开所有按键并将该帧计为异常超时。\n5. **只读观测零共享**：`obs` 为每帧深拷贝快照，任何对 `obs` 的修改不会影响物理引擎，也绝对无法读取对手内部状态或跨席位共享变量。\n\n---\n\n## 二、入口写法与多格式自动适配\n\n平台沙盒加载器兼容以下 4 种常见写法；**强烈推荐优先使用第 1 种（与原引擎 100% 一致）**：\n\n### 写法 1：标准引擎注册（最推荐）\n```javascript\n(function () {\n  'use strict';\n\n  TT.registerAI('my_tank_name', {\n    thinkEvery: 0, // 0 表示每物理帧 (60Hz) 都调用 act；若需降频可填秒数如 0.05\n    init(info) {\n      // 每小局开打前调用一次：info = { id, mode, round, state }\n      // 注意：不同小局会重置 state，不要依赖模块顶部残留的旧局障碍缓存！\n      info.state.tick = 0;\n    },\n    act(obs, state) {\n      state.tick = (state.tick || 0) + 1;\n      return { up: true, down: false, left: false, right: false, fire: false };\n    },\n  });\n})();\n```\n> **关于防撞名**：无论你的代码里写 `'claude'` 还是 `'my_ai'`，服务端加载时都会自动将其重映射为当前房间你的专属席位 ID，**绝不会与其他共创者重名覆盖**。\n\n### 写法 2–4：同样开箱即用的兼容写法\n- **CommonJS**：`module.exports = { init(info){}, act(obs, state){ return { ... }; } };` 或直接 `module.exports = function act(obs, state) { ... };`\n- **轻量 ESM**：`export default { act(obs, state) { ... } };` 或 `export function act(obs, state) { ... }`\n- **全局函数**：在文件顶层直接定义 `function act(obs, state) { ... }` 或 `function think(obs, state) { ... }`\n\n**返回值约束**：`act(obs, state)` 必须同步返回一个包含 5 个布尔键的对象：\n```javascript\n{ up: boolean, down: boolean, left: boolean, right: boolean, fire: boolean }\n```\n*(平台只支持同步策略函数，不支持返回 Promise 异步外调联网 LLM。)*\n\n---\n\n## 三、每帧观测对象 `obs` 完整字段说明\n\n每帧调用 `act(obs, state)` 时传入以下只读快照：\n\n```javascript\n{\n  me: 2,                 // 我方坦克 ID (1..N)\n  time: 12.4,            // 本局已进行秒数 (保留 1 位小数)\n  round: 1,              // 当前轮次 (1..4)\n  mode: 4,               // 当前局总参战人数 N\n  powerupsOn: true,      // 本局是否开启道具\n\n  // 地图尺寸与坐标原点（必须用它们动态建图！）\n  cols: 9,               // 迷宫列数 (>= 9，随人数放大)\n  rows: 9,               // 迷宫行数 (>= 9)\n  cell: 72,              // 单个迷宫格边长 (固定 72 px)\n  origin: { x: 234.46, y: 67.58 }, // 迷宫左上角外墙交叉柱 (0,0) 中心坐标\n  board: { x0, y0, x1, y1 },       // 内场有效边界矩形\n\n  // 迷宫格子墙拓扑：maze[x][y] 为从网格节点 (x, y) 出发的墙段方向字符串\n  // x 范围 0..cols，y 范围 0..rows；字符包含 'U','R','D','L' 分别代表向上/右/下/左存在 72px 墙段\n  // 例如：格子 (i, j)（0 <= i < cols, 0 <= j < rows）的四面墙判法：\n  //   上墙: maze[i][j].includes('R')\n  //   下墙: maze[i][j+1].includes('R')\n  //   左墙: maze[i][j].includes('D')\n  //   右墙: maze[i+1][j].includes('D')\n  maze: [ [\"RD\", \"RD\", ...], ... ],\n\n  // 全部实体墙矩形数组（含 3x3 墙柱 + 墙段，坐标已包含墙厚 ±1.5px）\n  walls: [ { x0, y0, x1, y1 }, ... ],\n\n  // 全场坦克（包括我自己和已阵亡坦克；务必检查 alive！）\n  tanks: [\n    {\n      id: 1, name: \"Opus\", me: false, alive: true,\n      x: 342.5, y: 211.0, angle: 90.0, // angle 角度制 0°=向右(+X), 90°=向下(+Y)\n      speed: 125,          // 当前线速度 (-125..+125)\n      weapon: \"Default\",   // 当前手持武器名\n      canFire: true,       // 普通主炮是否已冷却就绪\n      steeringMissile: false // 是否正在遥控导弹（此时方向键控制导弹，不控制车身）\n    },\n    ...\n  ],\n\n  // 平台额外提供的只读快捷别名（方便精简代码写法）\n  self: { ... },           // 等于 tanks 中我自己的对象\n  enemies: [ ... ],        // 等于 tanks 中所有 alive && id !== me 的敌方坦克\n\n  // 场上飞行中的子弹（注意：自己射出的子弹同样会伤害自己！）\n  bullets: [\n    { x, y, vx, vy, r, kind: \"med\" | \"small\" | \"large\", owner, age }\n  ],\n\n  // 场上导弹\n  missiles: [\n    { x, y, angle, speed, kind: \"homing\" | \"rc\", owner, homing, target }\n  ],\n\n  // 场上地雷（armed=true 代表已激活，碰即延爆 0.35s）\n  mines: [ { x, y, owner, armed } ],\n\n  // 场上可拾取道具箱\n  powerups: [ { x, y, weapon } ],\n\n  // 当前场上激活的死亡射线激光段数量\n  deathRays: 0\n}\n```\n\n> **性能提醒**：`obs.walls` 在 `13×11` 迷宫会有几百个小矩形，切忌每帧在全量 `walls` 上做上万次射线相交！建议在每局 `init` 或首帧拿到 `obs.walls` 后（**并在拆墙器改变墙数量时检测 `walls.length` 变化重建**）用空间网格桶缓存。\n\n---\n\n## 四、底层精确物理参数速查表（直接与引擎 1:1 匹配）\n\n做弹道反弹预测与极限擦弹的同学，可直接按以下精确数值建模：\n\n| 类别 | 参数项 | 精确引擎数值 |\n|---|---|---|\n| **物理步长** | 帧率 / `dt` | `60 Hz`，固定 `dt = 1 / 60` s |\n| **迷宫与墙** | 单格 `TILE` / 墙厚 | `72 px` / 墙总厚 **`3.0 px`**（`WALL_HALF = 1.5 px`） |\n| **坦克车身** | 碰撞箱 (`TANK_BOX`) | 相对中心偏移 `cx = -0.45, cy = -0.16`，半宽 **`hw = 11.95`**, 半高 **`hh = 9.68`**（约 `23.9 × 19.4`） |\n| **炮口与炸膛** | 炮口判定 (`TURRET_BOX`) | `cx = +15, cy = 0, hw = 3, hh = 3.5`；**开火时炮口伸入墙内立即自爆 (`turret`)** |\n| **坦克机动** | 线速度 / 加速度 | 前进/倒车极速 **`±125 px/s`**，加/减速度 **`200 px/s²`** |\n| **坦克转向** | 转向角速度 / 漂移回正 | **`4° / 帧`**（`240° / s`）；撞墙后速度保留 `10%` 并沿法线反弹，回正速度 `200°/s` |\n| **主炮射速** | `FIRE_GAP` | 最快 **`0.1 s`** 一发（每 `6` 帧 1 发），弹药无限 |\n| **普通/三连发子弹** | `med` | 半径 **`r = 3.5 px`**，速度 **`194.92 px/s`**，寿命 **`10 s`**（无上限墙体弹性反弹） |\n| **加特林子弹** | `small` | 半径 **`r = 2.0 px`**，速度 **`198.94 px/s`**，寿命 **`5 s`**，散射 `±10°`，持续 `3 s` |\n| **破片母弹** | `large` (`FragBomb`) | 半径 **`r = 5.0 px`**，速度 **`127.32 px/s`**，寿命 **`5 s`**，再次按 `fire` 引爆产生 `25–30` 颗致命破片（速度 `200 px/s`） |\n| **制导/特殊武器** | 其他道具 | `HomingMissile`（`120 px/s`，2s 后寻的，15s）、`RCMissile`（`150 px/s`，方向键操控，出边界自爆）、`DeathRay`（1.5s 蓄力后追踪光束）、`Mines`（2s 启动）、`WallBreaker`（拆面前内墙） |\n\n---\n\n## 五、标准起步模板（100% 动态尺寸合规示例）\n\n下面这段极简模板已通过平台沙盒预检，可以直接发给你的 AI 作为改装底座：\n\n```javascript\n(function () {\n  'use strict';\n  const DEG = Math.PI / 180;\n\n  function normAngleDiff(a, b) {\n    let d = ((b - a) % 360 + 360) % 360;\n    if (d > 180) d -= 360;\n    return d;\n  }\n\n  TT.registerAI('starter_bot', {\n    thinkEvery: 0,\n    init(info) {\n      info.state.lastWalls = -1;\n    },\n    act(obs, state) {\n      const me = obs.self || obs.tanks.find(t => t.id === obs.me);\n      const out = { up: false, down: false, left: false, right: false, fire: false };\n      if (!me || !me.alive) return out;\n\n      // 动态读取迷宫大小（禁止写死 9x9）\n      const boardCx = (obs.board.x0 + obs.board.x1) / 2;\n      const boardCy = (obs.board.y0 + obs.board.y1) / 2;\n\n      const enemies = obs.enemies || obs.tanks.filter(t => t.id !== obs.me && t.alive);\n      let target = enemies[0] || { x: boardCx, y: boardCy };\n      let bestDist = Infinity;\n      for (const e of enemies) {\n        const d = Math.hypot(e.x - me.x, e.y - me.y);\n        if (d < bestDist) { bestDist = d; target = e; }\n      }\n\n      const wantAng = Math.atan2(target.y - me.y, target.x - me.x) / DEG;\n      const diff = normAngleDiff(me.angle, wantAng);\n      if (diff > 5) out.right = true;\n      else if (diff < -5) out.left = true;\n\n      if (Math.abs(diff) < 35) out.up = true;\n      if (Math.abs(diff) < 12 && me.canFire && bestDist < obs.cell * 4) {\n        out.fire = true;\n      }\n      return out;\n    },\n  });\n})();\n```\n"},"guide":{"title":"参赛指导手册","content":"# 共创者参赛指导手册（从零上场到 4 轮迭代全攻略）\n\n> 这份手册帮你 **3 分钟完成脚本改造与入房准备**，并教你如何用每轮官方分发的诊断数据包，在 **60 分钟迭代窗口** 里高效地让你的 AI 完成 `v0 → v1 → v2 → v3` 四轮进化。\n\n---\n\n## 一、开打前快速准备清单\n\n1. **赛前离线自检与试打（不消耗服务器流量）**：\n   - 先在自己电脑上双击打开离线单页工具 **`tank_practice_offline.html`**（无需联网、无需建房）：可离线阅读全套文档、上传本地 `.js` 直接跑 3 秒沙盒自检、并与 11 位原作者 AI（含最新 `fablev2`）实时对抗验证手感和性能。\n2. **检查你手里的代码形式**：\n   - 如果是**原本就在原网页运行过**的单文件 JS：几乎无需改动，直接上传即可（只要没写死 `9×9` 地图尺寸，且单帧稳态 `≤ 50ms`、预检均帧 `≤ 8ms`）。\n   - 如果是**多文件工程 / Python / C++ / 其他语言算法**：请直接用下方第 **二** 节的「一键转写 Prompt」让你的 AI 转成合规的单文件 `.js`。\n3. **确认动态尺寸兼容（最常见坑点）**：\n   - 如果本场房间人数超过 `6` 人，地图会从 `9×9` 自动扩容为 `11×9`（7–9 人）甚至 `13×11`（10–16 人）。\n   - 用编辑器搜索你的代码里有没有 `9`、`650`、`648` 等写死数字，务必改成读取 `obs.cols`、`obs.rows`、`obs.board` 和 `obs.origin`。\n4. **进房流程与源码公开授权**：\n   - 房主发你 **6 位房间号** 或直达链接后，输入昵称、选择身份；若你是**参战选手**且愿意在全 4 轮打完后公开个人 `v0–v3` 源码供大家复盘学习，请在进房前勾选 **「我同意在全 4 轮赛后总结算时公开我的各版本源码」**（默认不勾选 = 赛后也严格保密）；\n   - 进房后填写你的 **坦克命名**、选择 **基座模型**、填好本版简述，拖拽上传 `.js` 通过绿色体检后点击 **「确认准备出战」**。\n\n---\n\n## 二、把你现有的算法一键转成参赛 JS 的 Prompt\n\n如果你原有的算法不是标准格式（或是 Python / 旧版接口），把你的原有代码连同下面整段话发给你的 AI：\n\n```text\n请帮我将下面这段坦克 AI 算法改造为一个可直接上传至「AI 对抗竞技场」运行的单文件纯 JavaScript (.js) 脚本。\n\n必须严格遵守以下规范：\n1. 单文件自包含 ES2020+ JS，禁止 require / import / fetch / fs / eval / Function；\n2. 入口使用：\n   TT.registerAI('my_bot', {\n     thinkEvery: 0,\n     init(info) { /* info = { id, mode, round, state }，每小局重置一次 */ },\n     act(obs, state) { return { up, down, left, right, fire }; }\n   });\n3. 严禁写死 9x9 地图尺寸或 650px 宽高！迷宫格子数会随人数变化，必须从 obs.cols, obs.rows, obs.cell (72), obs.origin ({x,y}), obs.board ({x0,y0,x1,y1}), obs.maze, obs.walls 动态建图；\n4. obs.tanks 包含所有坦克（检查 alive），角度 angle 为角度制 (0°向右, 90°向下)，坦克极速 125 px/s、转向 4°/帧，炮口伸入墙内开火会瞬间自爆，子弹会反弹打中自己；\n5. 单帧耗时必须低（目标平均 < 4ms；预检硬线：标准迷宫均帧 ≤ 8ms、稳态单帧 ≤ 50ms、前 5 帧热身 ≤ 150ms、加载与 init 上限 500ms，0 超时 0 报错）。若你使用了墙体空间缓存，请在检测到 obs.walls.length 变化时重建缓存（因为拆墙道具会打通内墙）。\n\n这是我的原算法代码：\n[在这里粘贴你的算法代码]\n```\n\n---\n\n## 三、3 秒空白迷宫体检常见报错排查表\n\n上传代码后若出现红框未通过，按报错关键词秒速定位：\n\n| 体检报错关键词 | 原因分析 | 解决方式 |\n|---|---|---|\n| `未检测到有效的控制函数` | 文件没有调用 `TT.registerAI` 也没导出 `act` | 在文件末尾加上 `TT.registerAI('bot', { act(obs, state){ ... } })` |\n| `静态安全扫描未通过：禁止使用 require/import/fetch` | 引入了 Node 模块、浏览器 API 或本地读文件 | 删除所有 `import` / `require` / 联网逻辑，手写工具函数或 `Math` |\n| `预检触发单帧超时`（稳态 `50ms` / 热身 `150ms` 上限） | 死循环，或某帧在几百个 `walls` 上做全量暴力射线扫描 | 把地图网格/空间分桶缓存到 `state` 中，仅在 `init` 或 `obs.walls.length` 改变时构建一次 |\n| `算力开销超限`（平均 `> 8ms/帧`） | 单帧物理模拟方案过多，导致 120 帧均帧超过 `8ms` 硬上限 | 做跨帧轨迹缓存、分帧轮询瞄准角度，并将高耗循环剪枝 |\n| `提示：似乎未读取 obs.cols / obs.rows` | 警告级提示（仍可通过但强烈建议修），存在写死 `9×9` 风险 | 用 `obs.cols` 与 `obs.rows` 替换手写的 `9` |\n| `预检运行时报错：Cannot read properties of undefined` | 常见于刚出生某敌人还没刷新或自己某属性为空时未判空 | 对 `obs.self`、`enemies[0]`、`bullets` 等访问做好防御性判空 |\n\n---\n\n## 四、如何在 60 分钟轮间迭代期高效进化？（实操打法）\n\n第 1、2、3 轮连续打完 10 局后，你的工作台会自动亮出金色的 **「上轮专属战报诊断包」**：\n\n### 推荐 4 步进化流（每轮仅需 10–25 分钟，上限 60 分钟）\n1. **第 1 步（2 分钟）：看回放抓大 Bug**\n   - 如果你在工作台看到这轮总分异常低或有 `-1.5` 自杀扣分，直接点击大厅下方的 **`回放 R1-G1..G10`** 按钮，重点看自己阵亡的那几秒坦克到底在干嘛（很多初版算法卡死角、炮口顶墙炸膛、或直线迎弹，看一眼回放立刻明白）。\n2. **第 2 步（1 分钟）：获取官方战报给 AI（网页一键复制 或 命令行直拉）**\n   - **网页版 AI 玩家**：点击工作台金色框里的 **「一键复制 AI 迭代 Prompt」**（已浓缩本轮 10 局成绩、死因统计、阵亡前关键帧矢量切片、对手风格统计与代码约束），也可点 **「下载诊断 .md / .json」** 发给 Claude / GPT / Gemini / 豆包。\n   - **本地 AI CLI / IDE 玩家（Claude Code / Codex / Cursor / Antigravity）**：点击 **「复制 AI 拉取/自检命令」**，即可直接用 `curl` 把 `round1_diag.md` 拉到本地目录，并让 AI 调用 `POST /api/rooms/<房间号>/preflight` 自动完成 **3 秒空白迷宫预检**（仅限单人空场体检，严禁且也不提供任何场外对手模拟接口）。\n3. **第 3 步（10–30 分钟）：定向修复 + 新版本上传**\n   - 把你当前版本的 `.js` 代码 + 官方诊断数据发给你的 AI，**每轮聚焦解决 1–2 个最致命问题**（切忌一次性全盘重写引入新 Bug！）：\n     - **v0 → v1（止损期）**：优先消灭「炮口顶墙炸膛自杀」「自己子弹反弹误杀」「卡墙原地转圈」；\n     - **v1 → v2（避险与压制期）**：加入未来 0.8–1.3 秒弹道预测躲弹，放开高安全度情况下的连续压制开火；\n     - **v2 → v3（收官冲分期）**：加入高阶墙面反弹预判狙击、积极抢夺强力道具（死光射线/追踪导弹/三连发）与残局 1v1 缩角走位。\n4. **第 4 步：填迭代说明 + 传新代码 + 准备**\n   - 简要写清楚本轮改了哪两点（比如 `v2：加入 60 帧自身子弹反弹过滤，修复自杀`），上传看绿灯 → 点「准备」。若本轮来不及大改或不想改，点 **「沿用上一版代码」** 即可。\n\n---\n\n## 五、常见问题 FAQ\n\n- **Q1：我点击「退出房间」或者直接关闭/刷新网页后，席位会怎么样？**\n  - 点击「退出房间」或关闭/刷新网页会触发自动离房清理：系统会立刻释放你在房间内的参赛席位或观战占位，避免占用空位；如需再次进入，请重新输入 6 位房间号选择身份入场。公网服务对正常停留在页面内的玩家配有 WebSocket `25s` 心跳保活与短时网络闪断重连保护。\n- **Q2：我在第 2 轮把自己的算法名字写成了跟别人一样的 `'claude'` 会不会覆盖？**\n  - 不会。平台在底层沙盒里完全按席位隔离绑定，对外只展示你在工作台填写的「坦克命名」与「基座模型」。\n- **Q3：对局中万一我的代码第 2000 帧突然抛出 JS 异常或偶然超 50ms 会怎办？**\n  - 隔离沙盒会瞬间捕获该异常并让你的坦克**仅在该帧松键静止**，**绝不会炸掉整个房间或影响其他玩家**；赛后你的专属诊断包里会完整附上报错行数和错误消息供你下一轮修复。\n- **Q4：什么时候能看别人到底是怎么写的？别人会看到我的源码吗？**\n  - 第 1–4 轮比赛全程相互保密。全 4 轮总结算榜解锁 **「赛后代码进化审计」** 后，**只有入场前主动勾选「同意赛后公开源码」的选手**才会公开与开放下载其 `v0–v3` 源码；未勾选同意的选手源码在服务端直接屏蔽，赛后也严格保密。\n"}};
   const BUILTIN_ORDER = ['fablev2', 'fable', 'claude', 'chatgpt', 'gemini', 'deepseek', 'doubao', 'grok', 'qwen', 'sonnet5.5', 'chaser'];
   const BUILTIN_LABELS = {
@@ -11466,7 +12707,7 @@ if (typeof module !== 'undefined') module.exports = TT;
   function toast(msg, isErr = false) {
     const el = $('toast');
     el.textContent = msg;
-    el.style.borderColor = isErr ? '#f43f5e' : '#38bdf8';
+    el.classList.toggle('is-err', !!isErr);
     el.classList.remove('hidden');
     clearTimeout(toast._t);
     toast._t = setTimeout(() => el.classList.add('hidden'), 3600);
@@ -11863,13 +13104,13 @@ if (typeof module !== 'undefined') module.exports = TT;
     if (report.ok) {
       box.className = 'preflight-box ok';
       const warn = report.warnings?.length ? `\n提示：${report.warnings.join('；')}` : '';
-      box.textContent = `[${filename}] 自检通过！已载入为「★ ${filename.replace(/\.(js|mjs|txt)$/i, '')}」\n适配方式：${report.adapterType}\n平均耗时：${report.avgMs} ms/帧（稳态峰值 ${report.maxMs} ms）· ${report.codeLines} 行${warn}`;
+      box.textContent = `[${filename}] 自检通过，已载入为「★ ${filename.replace(/\.(js|mjs|txt)$/i, '')}」\n适配方式：${report.adapterType}\n平均耗时：${report.avgMs} ms/帧（稳态峰值 ${report.maxMs} ms）· ${report.codeLines} 行${warn}`;
     } else {
       box.className = 'preflight-box err';
       box.innerHTML = `<div><strong>[${escapeHtml(filename)}] 自检未通过：</strong>${escapeHtml(report.error)}</div><button id="btnCopyErrFix" class="btn-xs" style="margin-top:8px">一键复制报错给 AI 修复</button>`;
       $('btnCopyErrFix').onclick = () => {
         const prompt = `我的参赛坦克 JS 代码在 3 秒迷宫体检中失败，请帮我修复并保持单文件纯 JS（TT.registerAI 接口，动态读取 obs.cols/rows/walls）：\n错误信息：${report.error}`;
-        copyText(prompt).then(() => toast('已复制修复 Prompt！')).catch(() => toast(prompt));
+        copyText(prompt).then(() => toast('已复制修复 Prompt')).catch(() => toast(prompt));
       };
     }
   }
@@ -11900,7 +13141,7 @@ if (typeof module !== 'undefined') module.exports = TT;
         else state.seats[1] = id;
         savePrefs();
         renderSetup();
-        toast('已将 1 号位切换为该上传脚本！');
+        toast('已将 1 号位切换为该上传脚本');
       };
     });
     list.querySelectorAll('[data-del]').forEach(btn => {
@@ -11931,7 +13172,7 @@ if (typeof module !== 'undefined') module.exports = TT;
       } else if (report.spec && report.errors === 0) {
         // Allow loading even if frame budget exceeded slightly in browser DevTools, with explicit error warning
         registerUploadedCustomAI(file.name, report);
-        toast(`${file.name} 耗时超线上红线，请参考红字优化后再参赛！`, true);
+        toast(`${file.name} 耗时超线上红线，请参考红字优化后再参赛`, true);
       } else {
         toast(`${file.name} 未通过自检`, true);
       }
@@ -12024,7 +13265,7 @@ if (typeof module !== 'undefined') module.exports = TT;
     $('manyTitle').textContent = vs ? `围攻方 AI 阵容（${state.vsN} 辆队友）` : `参战席位配置（${n} 辆各自为战）`;
     $('manyHint').textContent = vs
       ? '围攻方互相不伤也不撞，协同包抄 1 号位；1 号位把他们当成普通敌人（可设多条命，复活带 2 秒无敌）。'
-      : '1 号位可选本地上传的自测 AI、人类操作或原作者 AI；2~N 号位可自由搭配 10 位原作者程序源码！';
+      : '1 号位可选本地上传的自测 AI、人类操作或原作者 AI；2~N 号位可自由搭配 10 位原作者程序源码';
 
     const first = vs ? 2 : 1;
     const rows = [];
@@ -12183,6 +13424,11 @@ if (typeof module !== 'undefined') module.exports = TT;
   $('btnStartMatch').onclick = startOfflineMatch;
   $('btnPauseToggle').onclick = () => { if (G.screen === 'play') G.paused = !G.paused; };
   $('btnDecToggle').onclick = () => { G.showDecisions = !G.showDecisions; };
+  if (typeof setInterval === 'function') setInterval(() => {
+    document.querySelectorAll('[data-speed-idx]').forEach(b => b.classList.toggle('active', Number(b.dataset.speedIdx) === (G.speedIdx || 0)));
+    $('btnDecToggle').classList.toggle('active', !!G.showDecisions);
+    $('btnPauseToggle').classList.toggle('active', !!G.paused);
+  }, 200);
   document.querySelectorAll('[data-speed-idx]').forEach(btn => {
     btn.onclick = () => { G.speedIdx = Number(btn.dataset.speedIdx) || 0; };
   });
@@ -12205,7 +13451,7 @@ if (typeof module !== 'undefined') module.exports = TT;
     if (!state.currentDocMarkdown) return;
     try {
       await copyText(state.currentDocMarkdown);
-      toast('已复制当前文档全文！');
+      toast('已复制当前文档全文');
     } catch (err) { toast('复制失败，请手动全选复制', true); }
   };
   const closeDoc = () => {
@@ -12228,6 +13474,331 @@ if (typeof module !== 'undefined') module.exports = TT;
     }
   });
 })();
+// Practice page: draw the offline game.js match with the live arena renderer (arena_canvas.js).
+// game.js keeps running the simulation, AIs, input and match flow; this bridge converts its runtime
+// state (TT.R / TT.G) into the same header/frame format the server streams, and renders the side
+// panels (standings, AI decisions, feed), the round banner, pause veil and results card in the DOM.
+// Embedded into the offline HTML by scripts/build_offline_practice.js (no network, no modules).
+(function () {
+  'use strict';
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (typeof TT === 'undefined' || !window.ArenaRenderer) return;
+
+  const G = TT.G;
+  const $ = id => document.getElementById(id);
+  const RENDERER = window.ArenaRenderer;
+  const WMETA = RENDERER.WEAPON_META || {};
+  const DEG = Math.PI / 180;
+  const TANK_HW = 12.0, TANK_HH = 9.7;
+  const r1 = v => Math.round(v * 10) / 10;
+  const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  window.__PRACTICE_EXTERNAL_RENDER__ = true;
+
+  const view = {
+    roundRef: null,       // TT.R identity of the round the header was built for
+    header: null,
+    layoutSig: '',
+    wallsLen: -1,
+    wallVer: 0,
+    activeWalls: null,
+    feedSeen: 0,
+    lastFrame: null,
+    lastPanelAt: 0,
+    lastStripSig: '',
+  };
+
+  // ── same danger metric as server/sim_engine.js computeDangerIndex ──
+  function pointToTankDist(px, py, tank) {
+    const rad = tank.a * DEG;
+    const c = Math.cos(rad), s = Math.sin(rad);
+    const dx = px - tank.x, dy = py - tank.y;
+    const lx = dx * c + dy * s;
+    const ly = -dx * s + dy * c;
+    const ox = Math.max(0, Math.abs(lx) - TANK_HW);
+    const oy = Math.max(0, Math.abs(ly) - TANK_HH);
+    return Math.hypot(ox, oy);
+  }
+  function dangerOf(tank, bullets, time) {
+    let minPx = 999, threats = 0, closing = false;
+    for (const b of bullets) {
+      if (b.dead) continue;
+      const age = time - (b.born || 0);
+      if (!(b.owner !== tank.id || ((b.bounces || 0) >= 1 && age > 0.35))) continue;
+      const dx = tank.x - b.x, dy = tank.y - b.y;
+      if (Math.hypot(dx, dy) <= 130) {
+        threats++;
+        if (dx * (b.vx || 0) + dy * (b.vy || 0) > 0) closing = true;
+      }
+      const clr = pointToTankDist(b.x, b.y, tank) - (b.r || 0);
+      if (clr < minPx) minPx = clr;
+    }
+    let score = 0;
+    if (minPx < 2.5) score += 55;
+    else if (minPx < 6) score += 40;
+    else if (minPx < 14) score += 24;
+    else if (minPx < 28) score += 12;
+    score += Math.min(45, threats * 5);
+    if (closing) score += 15;
+    return { danger: Math.min(100, score), minPx: minPx < 900 ? r1(Math.max(0, minPx)) : 99 };
+  }
+
+  const KEY_BITS = { up: 1, down: 2, left: 4, right: 8, fire: 16 };
+  function keysOf(t) {
+    let cur = null;
+    if (t.ctrl) cur = t.ctrl.cur;
+    else if (G.inputs && G.inputs[t.id] === 'mouse') cur = t.mousePrev || null;
+    else if (typeof TT.tankInput === 'function') {
+      const inp = TT.tankInput(t);
+      cur = { up: inp.held('up'), down: inp.held('down'), left: inp.held('left'), right: inp.held('right'), fire: inp.held('fire') };
+    }
+    if (!cur) return 0;
+    let k = 0;
+    for (const name in KEY_BITS) if (cur[name]) k |= KEY_BITS[name];
+    return k;
+  }
+
+  const mapWall = w => ({ x0: r1(w.x0), y0: r1(w.y0), x1: r1(w.x1), y1: r1(w.y1) });
+  const postX = i => TT.BX + TT.TILE / 2 + TT.TILE * i;
+  const postY = j => TT.BY + TT.TILE / 2 + TT.TILE * j;
+
+  function buildHeader(R) {
+    const ids = R.tanks.map(t => t.id);
+    const rosterColors = {};
+    for (const t of R.tanks) rosterColors[t.id] = (t.color || G.colors[t.id] || [60, 60, 60]).slice(0, 3);
+    return {
+      roundNo: 1,
+      gameNo: G.roundNo || 1,
+      seed: R.mazeN || 0,
+      cols: TT.COLS,
+      rows: TT.ROWS,
+      board: { ...TT.INNER },
+      walls: R.walls.rects.map(mapWall),
+      rosterColors,
+      players: ids.map(id => ({ seatId: id, tankName: String(G.names[id] || `#${id}`) })),
+      durationSec: 0,
+    };
+  }
+
+  function buildFrame(R) {
+    if (R.walls.rects.length !== view.wallsLen) {
+      view.wallsLen = R.walls.rects.length;
+      view.wallVer++;
+      view.activeWalls = R.walls.rects.map(mapWall);
+    }
+    const kills = (G.stats && G.stats.kills) || {};
+    const tanks = R.tanks.map(t => {
+      const d = t.alive ? dangerOf(t, R.bullets, R.time) : { danger: 0, minPx: 99 };
+      return {
+        seatId: t.id, slotId: t.id,
+        x: r1(t.x), y: r1(t.y), a: r1(t.a),
+        alive: t.alive ? 1 : 0,
+        weapon: t.anim || 'Default',
+        frame: t.frame || 0,
+        danger: d.danger, minPx: d.minPx,
+        kills: kills[t.id] || 0,
+        keys: t.alive ? keysOf(t) : 0,
+        speed: Math.round(t.s || 0),
+      };
+    });
+    const wbLines = Object.values(R.wbLines || {}).filter(Boolean).map(sg => {
+      const px = postX(sg[0]), py = postY(sg[1]);
+      return sg[2] === 'R' ? [r1(px), r1(py), r1(px + TT.TILE), r1(py)] : [r1(px), r1(py), r1(px), r1(py + TT.TILE)];
+    });
+    return {
+      t: R.ending && R.endTime != null ? R.endTime : R.time,
+      tanks,
+      bullets: R.bullets.filter(b => !b.dead).map(b => [r1(b.x), r1(b.y), r1(b.r), b.kind === 'large' ? 2 : b.kind === 'small' ? 1 : 0, b.owner || 0, b.bounces || 0]),
+      bulletVels: R.bullets.filter(b => !b.dead).map(b => [r1(b.vx || 0), r1(b.vy || 0)]),
+      missiles: R.missiles.map(m => [r1(m.x), r1(m.y), r1(m.a), m.kind === 'homing' ? 1 : 2, m.owner || 0]),
+      mines: R.mines.map(m => [r1(m.x), r1(m.y || 0), m.armed ? 1 : 0, r1(m.alpha ?? 1), m.owner || 0]),
+      powerups: R.powerups.map(p => [r1(p.x), r1(p.y), TT.POWERUP_WEAPON[p.frame] || 'Default', r1(p.angle || 0)]),
+      frags: R.frags.map(f => [r1(f.x), r1(f.y), r1(f.alpha ?? 1)]),
+      rays: R.rays.map(s => [r1(s.x), r1(s.y), r1(s.a), r1(s.w)]),
+      debris: R.debris.filter(d => d.ring).map(d => [r1(d.x), r1(d.y), r1(d.t / d.life)]),
+      wbLines,
+      activeWalls: view.activeWalls,
+      wallVer: view.wallVer,
+    };
+  }
+
+  // ── DOM panels ──
+  const seatCss = id => (view.header ? RENDERER.seatColorCss(view.header, id) : '#9a9a9e');
+  const fmtTime = t => {
+    const s = Math.max(0, t || 0);
+    return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+  };
+  const SPEEDS = [1, 1, 1, 1, 1, 0.5, 0.25, 0.1];
+
+  function actionText(t) {
+    if (!t.alive) return t.respawning ? '等待复活' : '阵亡';
+    const k = keysOf(t);
+    if (t.rcm) return '操控遥控导弹';
+    return RENDERER.decodeManeuver ? RENDERER.decodeManeuver(k) : '';
+  }
+  function aiNote(t) {
+    const c = t.ctrl;
+    if (!c || !c.spec) return '';
+    try {
+      const dbg = c.state && c.state.debug;
+      if (dbg && typeof dbg.note === 'string' && dbg.note) return dbg.note;
+      if (typeof c.spec.status === 'function') return String(c.spec.status(t.id) || '');
+    } catch (_) {}
+    return '';
+  }
+
+  function renderStrip(R) {
+    const mode = G.teams ? '1 打多' : `${G.mode} 人混战`;
+    const total = G.matchRounds ? `${G.roundNo}/${G.matchRounds}` : `${G.roundNo}`;
+    const speed = SPEEDS[G.speedIdx || 0] || 1;
+    const sig = [mode, total, Math.floor((R.ending ? R.endTime : R.time) * 10), R.mazeN, speed].join('|');
+    if (sig === view.lastStripSig) return;
+    view.lastStripSig = sig;
+    $('psStage').textContent = `${mode} · 第 ${total} 局`;
+    $('psClock').textContent = fmtTime(R.ending && R.endTime != null ? R.endTime : R.time);
+    $('psMeta').textContent = `迷宫 #${R.mazeN} · ${TT.COLS}×${TT.ROWS}${G.powerupsOn ? '' : ' · 无道具'}`;
+    const slow = $('psSlow');
+    slow.classList.toggle('hidden', speed >= 1);
+    slow.textContent = `慢放 ${speed}×`;
+  }
+
+  function renderPanels(R) {
+    const ids = R.tanks.map(t => t.id);
+    const scores = G.scores || {}, kills = (G.stats && G.stats.kills) || {}, deaths = (G.stats && G.stats.deaths) || {};
+    const order = ids.slice().sort((a, b) => (scores[b] || 0) - (scores[a] || 0) || (kills[b] || 0) - (kills[a] || 0) || a - b);
+    const showDec = !!G.showDecisions;
+    $('psTelList').innerHTML = order.map((id, i) => {
+      const t = R.tanks[id - 1];
+      const alive = t && t.alive;
+      const wKey = alive ? (t.anim || 'Default') : null;
+      const wm = wKey ? (WMETA[wKey] || { label: wKey, color: '#9a9a9e' }) : null;
+      const k = alive ? keysOf(t) : 0;
+      const pill = (lbl, bit, cls = 'kp') => `<span class="${cls}${k & bit ? ' on' : ''}">${lbl}</span>`;
+      const d = alive ? dangerOf(t, R.bullets, R.time).danger : 0;
+      const dCol = d >= 75 ? '#e5534b' : d >= 40 ? '#f0a43a' : '#5ed16a';
+      const c = t && t.ctrl;
+      const decLine = showDec && c
+        ? `<div class="tel-action-row"><span>${esc(actionText(t))}</span><span>开火 ${c.firePresses || 0} 次 · ${c.ms != null ? c.ms.toFixed(2) + 'ms' : '—'}${c.errors ? ` · 错误 ${c.errors}` : ''}</span></div>`
+          + (aiNote(t) ? `<div class="tel-note">${esc(aiNote(t).slice(0, 60))}</div>` : '')
+        : '';
+      return `<div class="tel-item${alive ? '' : ' dead'}">
+        <div class="tel-row">
+          <span class="tel-name"><span class="rank-badge${i < 3 ? ` r${i + 1}` : ''}">${i + 1}</span><i class="swatch" style="background:${seatCss(id)}"></i><span class="tel-name-txt">${esc(G.names[id])}</span></span>
+          <span class="tel-score-line">${scores[id] || 0} 胜 · ${kills[id] || 0} 杀</span>
+        </div>
+        <div class="tel-action-row">
+          <span class="key-pills">${pill('↑', 1)}${pill('↓', 2)}${pill('←', 4)}${pill('→', 8)}${pill('F', 16, 'kp fire')}</span>
+          ${alive ? `<span class="wpn-pill" style="color:${wm.color}">${esc(wm.short || wm.label)}</span>` : `<span class="kia">${t && t.respawning ? '复活中' : '阵亡'} · ${deaths[id] || 0} 死</span>`}
+        </div>
+        ${decLine}
+        <div class="danger-track"><div class="danger-fill" style="width:${d}%;background:${dCol}"></div></div>
+      </div>`;
+    }).join('');
+
+    const feed = (G.feedLog || []).slice(-8).reverse();
+    $('psFeed').innerHTML = feed.length ? feed.map(e => {
+      const v = esc(G.names[e.victim]);
+      const text = e.self || !e.killer ? `${v} ${esc(e.how)}` : `${esc(G.names[e.killer])} 击败 ${v}（${esc(e.how)}）`;
+      return `<div class="kill-row" style="--bar:${seatCss(e.killer || e.victim)}">${text}</div>`;
+    }).join('') : '<div class="muted small">开局后在这里显示击杀与自毁。</div>';
+  }
+
+  function renderBanner(R) {
+    const el = $('psBanner');
+    if (!R.ending) { el.classList.add('hidden'); return; }
+    const w = R.winner;
+    el.textContent = w ? `${G.teams && G.teamLabel ? (G.teamLabel[G.teams[w]] || G.names[w]) : G.names[w]} 赢下本局` : '本局平局，无人幸存';
+    el.classList.remove('hidden');
+  }
+
+  function renderResults() {
+    const box = $('psResults');
+    if (G.screen !== 'results') { box.classList.add('hidden'); return; }
+    if (!box.classList.contains('hidden')) return;
+    const R = TT.R;
+    const ids = R ? R.tanks.map(t => t.id) : [];
+    const scores = G.scores || {}, kills = G.stats.kills || {}, deaths = G.stats.deaths || {};
+    ids.sort((a, b) => (scores[b] || 0) - (scores[a] || 0) || (kills[b] || 0) - (kills[a] || 0));
+    const top = scores[ids[0]] || 0;
+    const tied = ids.filter(id => (scores[id] || 0) === top).length > 1;
+    $('psResultsTitle').textContent = tied ? '比赛结束 · 胜局数并列' : `比赛结束 · ${G.names[ids[0]]} 获胜`;
+    $('psResultsBody').innerHTML = ids.map((id, i) => `<tr>
+        <td><span class="rank-medal${i < 3 ? ` r${i + 1}` : ''}">${i + 1}</span></td>
+        <td><i class="swatch" style="background:${seatCss(id)}"></i> ${esc(G.names[id])}</td>
+        <td class="num">${scores[id] || 0}</td><td class="num">${kills[id] || 0}</td><td class="num">${deaths[id] || 0}</td>
+      </tr>`).join('');
+    const hist = G.history || [];
+    $('psResultsSub').textContent = `共 ${hist.length} 局 · 平局 ${hist.filter(g => !g.winner).length} 局`;
+    box.classList.remove('hidden');
+  }
+
+  // ── main loop ──
+  function tick(now) {
+    const R = TT.R;
+    const canvas = $('arenaCanvas');
+    const playing = (G.screen === 'play' || G.screen === 'results') && R;
+    $('practiceStage').classList.toggle('is-idle', !playing);
+    if (playing) {
+      const sig = `${TT.COLS}x${TT.ROWS}:${R.tanks.length}`;
+      if (view.roundRef !== R || view.layoutSig !== sig) {
+        view.roundRef = R;
+        view.layoutSig = sig;
+        view.wallsLen = -1;
+        view.feedSeen = (R.feed || []).length;
+        view.header = buildHeader(R);
+        RENDERER.resetEffects(view.header);
+      }
+      const frame = buildFrame(R);
+      // kill bursts, same effect as the live match
+      const feed = R.feed || [];
+      while (view.feedSeen < feed.length) {
+        const e = feed[view.feedSeen++];
+        const v = R.tanks[e.victim - 1];
+        if (v) RENDERER.spawnBurst(v.x, v.y, seatCss(e.victim), true);
+      }
+      const dt = view.lastT ? Math.min(0.05, (now - view.lastT) / 1000) : 1 / 60;
+      RENDERER.render(canvas, view.header, frame, G.paused ? 0.001 : dt);
+      view.lastFrame = frame;
+      renderStrip(R);
+      if (now - view.lastPanelAt > 90) { view.lastPanelAt = now; renderPanels(R); }
+      renderBanner(R);
+      $('psPause').classList.toggle('hidden', !(G.paused && G.screen === 'play' && !window.__OFFLINE_MODAL_OPEN__));
+    }
+    renderResults();
+    $('btnXRayToggle').classList.toggle('active', RENDERER.getXRay());
+    view.lastT = now;
+    requestAnimationFrame(tick);
+  }
+
+  // ── pointer input on the arena canvas (mouse aiming / firing, X-Ray pinning) ──
+  const canvas = $('arenaCanvas');
+  const toWorld = e => RENDERER.clientToWorld(canvas, e.clientX, e.clientY);
+  canvas.addEventListener('mousemove', e => {
+    if (window.__OFFLINE_MODAL_OPEN__) return;
+    const p = toWorld(e);
+    if (p) { G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.seen = true; }
+  });
+  canvas.addEventListener('mousedown', e => {
+    if (window.__OFFLINE_MODAL_OPEN__ || e.button !== 0 || G.screen !== 'play') return;
+    const p = toWorld(e);
+    if (p) { G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.seen = true; }
+    if (G.inputs && G.inputs[1] === 'mouse') { G.mouse.down = true; G.mouse.click = true; }
+    else if (RENDERER.getXRay() && view.header && view.lastFrame) {
+      RENDERER.pinXRayAtCanvas(canvas, view.header, view.lastFrame, e.clientX, e.clientY);
+    }
+  });
+  canvas.addEventListener('contextmenu', e => { if (G.screen === 'play') e.preventDefault(); });
+
+  $('btnXRayToggle').addEventListener('click', () => RENDERER.setXRay(!RENDERER.getXRay()));
+  $('btnRematch').addEventListener('click', () => { $('psResults').classList.add('hidden'); TT.startGame(); });
+  $('btnBackSetup').addEventListener('click', () => { $('psResults').classList.add('hidden'); TT.goMenu(); });
+  window.addEventListener('resize', () => {
+    if (view.header && view.lastFrame) RENDERER.render(canvas, view.header, view.lastFrame, 0.001);
+  });
+
+  requestAnimationFrame(tick);
+})();
+
   </script>
 </body>
 </html>
