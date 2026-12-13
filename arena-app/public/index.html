@@ -268,7 +268,7 @@
               <span class="badge ok">2–32 席</span>
             </span>
             <span class="portal-title">多人混战赛</span>
-            <span class="portal-desc">房主建房、选手入座，4 轮 × 10 局打完按总积分排名。每轮之间可以拿诊断包改代码再上场。</span>
+            <span class="portal-desc">房主建房、选手入座，支持标准道具赛与无道具纯主炮赛，4 轮 × 10 局按总积分排名，轮间可凭官方诊断包迭代代码。</span>
             <span class="portal-stats">
               <span class="pstat"><b>4 × 10</b><small>轮 × 局</small></span>
               <span class="pstat"><b>120 s</b><small>单局封顶</small></span>
@@ -281,10 +281,10 @@
                     <span class="portal-body">
             <span class="portal-top">
               <span class="portal-kicker"><svg class="ico"><use href="#i-trophy"/></svg>天梯</span>
-              <span class="badge warn">长期榜单</span>
+              <span class="badge warn">双赛道榜单</span>
             </span>
             <span class="portal-title">天梯赛</span>
-            <span class="portal-desc">提交代码挑战榜上任意对手。先击败守门员 Fable v2 才能入榜。</span>
+            <span class="portal-desc">一码通行「标准道具榜」与「无道具纯主炮榜」双独立榜单。提交代码先击败守门员 Fable v2 即可入榜攻擂。</span>
             <span class="portal-stats">
               <span class="pstat"><b>10 局</b><small>正反换边</small></span>
               <span class="pstat"><b>先胜 6</b><small>提前结束</small></span>
@@ -337,20 +337,30 @@
               <input id="createIterMin" type="number" min="5" max="60" value="60" />
             </label>
           </div>
+          <div class="mode-pick-block">
+            <span class="field-label">武器规则模式（第 1 轮开战前房主仍可在备战室切换）</span>
+            <div id="createWeaponModeSeg" class="seg-mode" role="radiogroup" aria-label="武器规则模式">
+              <button type="button" class="seg-mode-btn active" data-powerups="on" role="radio" aria-checked="true">
+                <strong>标准道具赛</strong>
+                <small>随机刷新 8 种特殊武器</small>
+              </button>
+              <button type="button" class="seg-mode-btn" data-powerups="off" role="radio" aria-checked="false">
+                <strong>无道具纯主炮赛</strong>
+                <small>禁用全部道具 · 纯弹道博弈</small>
+              </button>
+            </div>
+            <input id="createPowerups" type="checkbox" class="hidden" checked />
+          </div>
           <div class="row-2">
             <label class="checkbox-row">
-              <input id="createPowerups" type="checkbox" checked />
-              开启战场随机道具（激光/导弹/地雷/破片）
+              <input id="createOvertime" type="checkbox" checked />
+              <span id="lblCreateOvertime">开启平局缩圈加时赛（120s 未分胜负缩圈 45s 决胜）</span>
             </label>
             <label class="checkbox-row">
               <input id="createProgressive" type="checkbox" />
               开启阶梯翻盘权重（1.0→1.1→1.25→1.5×）
             </label>
           </div>
-          <label class="checkbox-row">
-            <input id="createOvertime" type="checkbox" checked />
-            开启平局高爆加时赛（120s 未分胜负自动缩圈 45s 决胜）
-          </label>
           <label class="checkbox-row consent-row">
             <input id="createShareSource" type="checkbox" />
             我同意在全 4 轮赛后总结算时公开我的各版本源码（不勾选则赛后严格保密）
@@ -387,8 +397,14 @@
     <section id="viewLadder" class="view hidden">
       <nav class="crumbs" aria-label="面包屑"><button type="button" class="crumb btn-back-portal">首页</button><svg class="ico"><use href="#i-chev-r"/></svg><span aria-current="page">天梯赛</span></nav>
       <div class="ladder-head page-head">
-        <div>
-          <h1 class="page-title ladder-title">天梯赛</h1>
+        <div class="ladder-title-col">
+          <div class="ladder-title-row">
+            <h1 class="page-title ladder-title">天梯赛</h1>
+            <div id="ladderTrackTabs" class="ladder-track-tabs seg-mini" role="tablist" aria-label="天梯赛道切换">
+              <button type="button" id="btnLadderTrackStd" class="active" role="tab" aria-selected="true" data-ladder-mode="standard">标准道具榜</button>
+              <button type="button" id="btnLadderTrackPure" role="tab" aria-selected="false" data-ladder-mode="pure">无道具纯主炮榜</button>
+            </div>
+          </div>
           <div id="ladderRulePills" class="lobby-meta-pills"></div>
         </div>
         <div id="ladderIdentityBox" class="ladder-identity"></div>
@@ -397,7 +413,7 @@
       <div class="ladder-grid">
         <div class="card ladder-board-card">
           <div class="section-head">
-            <h3>天梯榜单</h3>
+            <h3 id="ladderBoardTitle">标准道具榜</h3>
             <button type="button" id="btnLadderRefresh" class="icon-btn" title="刷新榜单" aria-label="刷新榜单"><svg class="ico"><use href="#i-refresh"/></svg></button>
           </div>
           <div class="table-wrap">
@@ -433,7 +449,7 @@
 
           <div class="card">
             <div class="section-head">
-              <h3>最近一次挑战记录</h3>
+              <h3 id="ladderRecordTitle">最近一次挑战记录</h3>
               <span id="ladderRecordBadge" class="badge">暂无</span>
             </div>
             <div id="ladderRecordBody" class="ladder-record-body"><p class="muted small">完成一次挑战后，本次挑战的全部对局回放会保存在这里（每人仅保留最近一次挑战）。</p></div>
@@ -465,6 +481,13 @@
             <span id="capDisplay">4 席</span>
             <button id="btnCapPlus" class="btn-xs" title="扩容席位（最多 32 人）">+ 扩容</button>
           </div>
+          <label id="hostPowerupControls" class="map-controls hidden" title="仅第 1 轮开战前可切换，切换后将自动取消已准备状态以提醒选手确认代码">
+            <span>武器</span>
+            <select id="selHostPowerups">
+              <option value="on">标准道具赛</option>
+              <option value="off">无道具纯主炮</option>
+            </select>
+          </label>
           <label id="hostMapControls" class="map-controls hidden">
             <span>地形</span>
             <select id="selHostMapSize">
@@ -787,6 +810,7 @@
         <h3 id="ladderModalTitle">发起挑战</h3>
         <button type="button" class="btn-xs" data-close="ladderModal">关闭</button>
       </div>
+      <div id="ladderModalTrackTag" class="ladder-track-banner hidden"></div>
       <div id="ladderModalTarget" class="ladder-modal-target"></div>
 
       <div id="ladderAuthFields">

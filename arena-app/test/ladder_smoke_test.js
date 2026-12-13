@@ -92,14 +92,15 @@ async function main() {
   // 7. Register B (#1 with weak code) and C (#2), test rank_up overtake & #1 self_upgrade
   const authB = (await j('/api/ladder/auth', { method: 'POST', body: JSON.stringify({ passcode: 'RANK-BBB', nickname: '擂主B', baseModel: 'Claude' }) })).data;
   const authC = (await j('/api/ladder/auth', { method: 'POST', body: JSON.stringify({ passcode: 'RANK-CCC', nickname: '攻擂C', baseModel: 'Gemini' }) })).data;
-  // Promote B=#1 (idle code) and C=#2 (idle code) inside test harness to verify rank_up swap + self_upgrade cleanly
+  // Promote B=#1 (idle code) and C=#2 (idle code) on standard track inside test harness to verify rank_up swap + self_upgrade cleanly
   const pB = ladder.state.players[authB.me.playerId];
   const pC = ladder.state.players[authC.me.playerId];
-  pB.ranked = true;
-  pC.ranked = true;
-  fs.writeFileSync(ladder._codePath(pB.id), idle, 'utf8');
-  fs.writeFileSync(ladder._codePath(pC.id), idle, 'utf8');
-  ladder.state.ladderOrder = [pB.id, pC.id];
+  const stdTrack = ladder.state.tracks.standard;
+  stdTrack.stats[pB.id].ranked = true;
+  stdTrack.stats[pC.id].ranked = true;
+  fs.writeFileSync(ladder._codePath(pB.id, 'standard'), idle, 'utf8');
+  fs.writeFileSync(ladder._codePath(pC.id, 'standard'), idle, 'utf8');
+  stdTrack.ladderOrder = [pB.id, pC.id];
   ladder._saveState();
 
   // #1 tries to challenge #2 (downward) -> blocked
@@ -142,7 +143,51 @@ async function main() {
     r.data.standings[0].defenseHistory.length === 0,
   'self_upgrade leaves C defense history and totals unchanged');
 
-  // 8. Admin HTTP route is NOT exposed online
+  // 8. Dual-track isolation & pure cannon (powerupsOn=false) verification
+  const strictPureBot = `TT.registerAI('strict_pure', {
+    act(obs) {
+      if (obs.powerupsOn !== false) throw new Error('Expected obs.powerupsOn === false');
+      if ((obs.powerups && obs.powerups.length) || (obs.missiles && obs.missiles.length) || (obs.mines && obs.mines.length) || obs.deathRays) {
+        throw new Error('Unexpected powerup entity in pure mode');
+      }
+      return { up: true, down: false, left: true, right: false, fire: true };
+    }
+  });`;
+
+  // Same account C (#1 on standard) is initially unranked on pure track
+  r = await j(`/api/ladder?mode=pure&token=${authC.authToken}`);
+  assert(r.status === 200 && r.data.mode === 'pure' && r.data.powerupsOn === false, 'GET /api/ladder?mode=pure returns pure track');
+  assert(r.data.standings.length === 0 && r.data.me && !r.data.me.ranked, 'ranked standard player starts unranked on pure track');
+  assert(r.data.tracksSummary.standard.rankedCount === 2 && r.data.tracksSummary.pure.rankedCount === 0, 'tracksSummary reports both track counts');
+
+  // strictPureBot fails preflight on standard track (where obs.powerupsOn === true), but passes on pure track!
+  r = await j('/api/ladder/challenge', {
+    method: 'POST',
+    body: JSON.stringify({ authToken: tokA, ladderMode: 'standard', baseModel: 'Qwen 3', targetId: 'gatekeeper_fablev2', code: strictPureBot }),
+  });
+  assert(r.status === 400 && /体检/.test(r.data.error), 'strictPureBot rejected on standard preflight (obs.powerupsOn=true)');
+
+  r = await j('/api/ladder/challenge', {
+    method: 'POST',
+    body: JSON.stringify({ authToken: authC.authToken, ladderMode: 'pure', baseModel: 'Gemini 2.5 Pro', targetId: 'gatekeeper_fablev2', code: strictPureBot }),
+  });
+  assert(r.status === 200 && r.data.jobId && r.data.job.ladderMode === 'pure' && r.data.job.powerupsOn === false, 'pure track challenge accepted with strictPureBot');
+  const pureJob = await waitJob(r.data.jobId);
+  assert(pureJob.status === 'done' && pureJob.ladderMode === 'pure' && pureJob.powerupsOn === false, 'pure track challenge completed');
+
+  // Verify pure record & standard record coexist independently without overwriting each other
+  const stdRec = await j(`/api/ladder/record?mode=standard&token=${authC.authToken}`);
+  const pureRec = await j(`/api/ladder/record?mode=pure&token=${authC.authToken}`);
+  assert(stdRec.status === 200 && pureRec.status === 200 && stdRec.data.challengeId !== pureRec.data.challengeId, 'standard and pure records stored independently');
+  assert(pureRec.data.powerupsOn === false && pureRec.data.ladderMode === 'pure' && /无道具纯主炮赛/.test(pureRec.data.diagnosticMarkdown), 'pure record & diagnostic reflect pure cannon mode');
+  const anyPowerupInPure = pureRec.data.games.some(g => g.pack.frames.some(fr => Array.isArray(fr[5]) && fr[5].length > 0));
+  assert(!anyPowerupInPure, 'zero powerups spawned across all frames of pure ladder match');
+
+  // Standard track #1 defense code and standings remain untouched
+  r = await j('/api/ladder?mode=standard');
+  assert(r.data.standings.length === 2 && r.data.standings[0].playerId === pC.id, 'standard standings unaffected by pure track activity');
+
+  // 9. Admin HTTP route is NOT exposed online
   r = await j('/api/ladder/admin', { method: 'POST', body: JSON.stringify({ action: 'rename' }) });
   assert(r.status === 404, '/api/ladder/admin disabled (not exposed online)');
 
@@ -177,10 +222,74 @@ async function main() {
   assert(r.status === 400 && /建房口令/.test(r.data.error), 'file-store blocks room code from ladder auth');
   r = await jf('/api/rooms', { method: 'POST', body: JSON.stringify({ nickname: 'HostX', passcode: roomCode }) });
   assert(r.status === 201, 'file-store allows room code to create room');
+  const createdRoomCode = r.data.code;
+  const hostRoomTok = r.data.token;
+
+  // 10. Multi-player room LOBBY powerup toggle + ready reset + lock after LOBBY
+  const joinP2 = (await jf(`/api/rooms/${createdRoomCode}/join`, { method: 'POST', body: JSON.stringify({ nickname: 'P2', role: 'player' }) })).data;
+  await jf(`/api/rooms/${createdRoomCode}/preflight`, { method: 'POST', body: JSON.stringify({ token: hostRoomTok, code: idle, tankName: 'H', baseModel: 'Claude 4' }) });
+  await jf(`/api/rooms/${createdRoomCode}/ready`, { method: 'POST', body: JSON.stringify({ token: hostRoomTok, ready: true }) });
+  r = await jf(`/api/rooms/${createdRoomCode}?token=${hostRoomTok}`);
+  assert(r.data.config.powerupsOn === true && r.data.seats[0].ready === true, 'room initially powerupsOn=true and host ready');
+
+  // Non-host cannot toggle powerups
+  r = await jf(`/api/rooms/${createdRoomCode}/powerups`, { method: 'POST', body: JSON.stringify({ token: joinP2.token, powerupsOn: false }) });
+  assert(r.status === 400 && /仅房主/.test(r.data.error), 'non-host blocked from toggling room powerups');
+
+  // Host switches room to no-powerups in LOBBY -> resets ready state automatically
+  r = await jf(`/api/rooms/${createdRoomCode}/powerups`, { method: 'POST', body: JSON.stringify({ token: hostRoomTok, powerupsOn: false }) });
+  assert(r.status === 200 && r.data.powerupsOn === false && r.data.resetReadyCount === 1, 'host switches room to pure mode and resets ready count');
+  r = await jf(`/api/rooms/${createdRoomCode}?token=${hostRoomTok}`);
+  assert(r.data.config.powerupsOn === false && r.data.seats[0].ready === false, 'room state reflects powerupsOn=false and ready=false');
+
+  // strictPureBot passes preflight in pure room
+  r = await jf(`/api/rooms/${createdRoomCode}/preflight`, { method: 'POST', body: JSON.stringify({ token: joinP2.token, code: strictPureBot, tankName: 'PureP2', baseModel: 'GPT 5' }) });
+  assert(r.status === 200 && r.data.ok === true, 'strictPureBot passes preflight inside pure room');
+
+  // Once room leaves LOBBY (e.g. ITERATING), powerup mode is locked
+  sFile.manager.getRoom(createdRoomCode).phase = 'ITERATING';
+  r = await jf(`/api/rooms/${createdRoomCode}/powerups`, { method: 'POST', body: JSON.stringify({ token: hostRoomTok, powerupsOn: true }) });
+  assert(r.status === 400 && /仅第 1 轮开战前/.test(r.data.error), 'powerup mode locked after LOBBY');
+
   r = await jf('/api/ladder/auth', { method: 'POST', body: JSON.stringify({ passcode: ladCode, nickname: 'PlayerX' }) });
   assert(r.status === 200 && r.data.me.nickname === 'PlayerX', 'file-store allows ladder code to register ladder');
 
   await new Promise(r2 => { sFile.wss.close(); sFile.server.close(r2); });
+
+  // 11. Legacy v1 state.json lossless upgrade test (mirrors production ECS state.json)
+  const tmpV1 = fs.mkdtempSync(path.join(os.tmpdir(), 'ladder_v1_'));
+  fs.writeFileSync(path.join(tmpV1, 'state.json'), JSON.stringify({
+    version: 1,
+    updatedAt: '2026-12-09T12:00:00.000Z',
+    ladderOrder: ['lp_legacy1'],
+    gatekeeper: { id: 'gatekeeper_fablev2', nickname: 'Fable v2', baseModel: '官方基准', wins: 3, totalMatches: 7, defenseWins: 3, defenseLosses: 4, defenseHistory: [] },
+    players: {
+      lp_legacy1: {
+        id: 'lp_legacy1',
+        nickname: '老榜一',
+        nicknameNorm: '老榜一',
+        baseModel: 'Gemini neno',
+        passcodeHash: 'h1',
+        authTokenHash: 't1',
+        wins: 24,
+        totalMatches: 35,
+        defenseWins: 14,
+        defenseLosses: 6,
+        defenseHistory: [{ challengeId: 'lc_old', at: '2026-12-09T10:00:00.000Z', challengerNickname: '挑战者', challengerBaseModel: 'Claude 4', defended: true, defenderWins: 6, challengerWins: 2, draws: 0, rankBefore: 1, rankAfter: 1 }],
+        ranked: true,
+        banned: false,
+      },
+    },
+  }, null, 2));
+  const sV1 = createArenaServer({ ladderDir: tmpV1 });
+  await new Promise(r2 => sV1.server.listen(0, '127.0.0.1', r2));
+  const v1Base = `http://127.0.0.1:${sV1.server.address().port}`;
+  const stdMigrated = await (await fetch(`${v1Base}/api/ladder?mode=standard`)).json();
+  const pureMigrated = await (await fetch(`${v1Base}/api/ladder?mode=pure`)).json();
+  assert(stdMigrated.standings.length === 1 && stdMigrated.standings[0].nickname === '老榜一' && stdMigrated.standings[0].wins === 24 && stdMigrated.standings[0].defenseWins === 14 && stdMigrated.gatekeeper.wins === 3, 'legacy v1 state.json migrated losslessly to standard track');
+  assert(pureMigrated.standings.length === 0 && pureMigrated.gatekeeper.wins === 0, 'migrated pure track initialized cleanly');
+  await new Promise(r2 => { sV1.wss.close(); sV1.server.close(r2); });
+  fs.rmSync(tmpV1, { recursive: true, force: true });
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('LADDER FULL SMOKE PASS');
   process.exit(0);

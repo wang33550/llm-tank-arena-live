@@ -409,7 +409,7 @@ function getStaticTestMaze(bx = 198.4593505859375, by = 31.57548522949219, tile 
   return built;
 }
 
-function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.57548522949219, tile = 72) {
+function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.57548522949219, tile = 72, powerupsOn = true) {
   const st = getStaticTestMaze(bx, by, tile);
   const t = frameIdx / 60;
   const meX = bx + tile * 3;
@@ -428,7 +428,7 @@ function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.575
     time: Number(t.toFixed(2)),
     round: 1,
     mode: 2,
-    powerupsOn: true,
+    powerupsOn: Boolean(powerupsOn),
     board: st.board,
     cols: st.cols,
     rows: st.rows,
@@ -448,7 +448,8 @@ function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.575
   };
 }
 
-function runPreflight(code) {
+function runPreflight(code, opts = {}) {
+  const powerupsOn = opts?.powerupsOn !== false;
   const hash = crypto.createHash('sha256').update(String(code || '')).digest('hex').slice(0, 12);
   let ai;
   try {
@@ -465,7 +466,7 @@ function runPreflight(code) {
   ai.init({ id: 1, mode: 2, round: 1 });
   let moved = 0, turned = 0, fired = 0;
   for (let f = 0; f < 120; f++) {
-    const out = ai.act(buildRealisticTestMazeObs(f));
+    const out = ai.act(buildRealisticTestMazeObs(f, undefined, undefined, undefined, powerupsOn));
     if (out.up || out.down) moved++;
     if (out.left || out.right) turned++;
     if (out.fire) fired++;

@@ -422,8 +422,9 @@
     }
     const metaEl = $('loadingMetaLine');
     if (metaEl) {
+      const pwrTag = room?.config?.powerupsOn !== false ? ' · 标准道具赛' : ' · 无道具纯主炮';
       const otTag = room?.config?.overtimeOn !== false ? ` · 平局缩圈加时 ${room?.config?.overtimeMaxSec || 45}s` : '';
-      metaEl.textContent = `地形 ${effBoard.cols}×${effBoard.rows} · ${occupied.length} 名选手同台推演${otTag}`;
+      metaEl.textContent = `地形 ${effBoard.cols}×${effBoard.rows} · ${occupied.length} 名选手同台推演${pwrTag}${otTag}`;
     }
 
     const rosterGrid = $('loadingRosterGrid');
@@ -589,6 +590,10 @@
         toast(`第 ${msg.completedRound} 轮（${state.room?.gamesPerRound || 10} 局）结束，已解锁专属战报诊断包，进入第 ${msg.nextRound} 轮迭代期。`);
       } else if (msg.type === 'all_ready') {
         toast(`第 ${msg.roundNo} 轮全员已就绪，房主可随时开战`);
+      } else if (msg.type === 'rules_updated') {
+        const modeTxt = msg.powerupsOn ? '标准道具赛（随机刷新特殊武器）' : '无道具纯主炮赛（禁用全部道具）';
+        const resetTxt = msg.resetReadyCount > 0 ? '，已重置准备状态请确认出战代码' : '';
+        toast(`房主已将房间武器规则切换为【${modeTxt}】${resetTxt}`);
       } else if (msg.type === 'match_complete') {
         toast(`全 4 轮（${(state.room?.gamesPerRound || 10) * 4} 局）完赛，已生成最终战绩榜并解锁源码进化审计。`);
       } else if (msg.type === 'error') {
@@ -690,13 +695,17 @@
 
     const metaPills = $('lobbyMetaPills');
     if (metaPills) {
+      const pwrOn = room.config.powerupsOn !== false;
       const pills = [
         `<span class="meta-pill accent">${room.gamesPerRound} 局/轮</span>`,
+        pwrOn
+          ? `<span class="meta-pill">标准道具赛</span>`
+          : `<span class="meta-pill pure">无道具 · 纯主炮</span>`,
         `<span class="meta-pill">常规 ${room.config.maxGameSec}s</span>`,
         `<span class="meta-pill">地形 ${effBoard.cols}×${effBoard.rows}</span>`,
       ];
       if (room.config.overtimeOn !== false) {
-        pills.push(`<span class="meta-pill">平局加时 ${otMax}s</span>`);
+        pills.push(`<span class="meta-pill">${pwrOn ? `平局加时 ${otMax}s` : `纯主炮缩圈加时 ${otMax}s`}</span>`);
       }
       if (!isLobby) {
         pills.push(`<span class="meta-pill">仅限使用官方战报</span>`);
@@ -728,6 +737,8 @@
     // Host controls
     if (room.isHost) {
       $('hostCapacityControls').classList.remove('hidden');
+      $('hostPowerupControls')?.classList.toggle('hidden', !isLobby);
+      if ($('selHostPowerups')) $('selHostPowerups').value = room.config.powerupsOn !== false ? 'on' : 'off';
       $('hostMapControls')?.classList.remove('hidden');
       if ($('selHostMapSize')) $('selHostMapSize').value = room.config.mapSize || 'auto';
       $('btnStartRound').classList.remove('hidden');
@@ -740,6 +751,7 @@
       $('btnStartRound').disabled = occupiedSeats.length < 2 || (isLobby && !allReadyLobby);
     } else {
       $('hostCapacityControls').classList.add('hidden');
+      $('hostPowerupControls')?.classList.add('hidden');
       $('hostMapControls')?.classList.add('hidden');
       $('btnStartRound').classList.add('hidden');
     }
@@ -822,9 +834,12 @@
         $('lblIterNote').textContent = isLobby ? '坦克简介 / 战术思路' : '本轮优化说明（做了哪些改动）';
       }
       if ($('inpIterNote')) {
+        const pwrOn = room.config.powerupsOn !== false;
         $('inpIterNote').placeholder = isLobby
           ? '例如：主打 2 跳反弹预判与边缘走位避弹'
-          : `例如：v${targetVer} 修复炮口贴墙自杀，优化残局激光预判`;
+          : (pwrOn
+            ? `例如：v${targetVer} 修复炮口贴墙自杀，优化残局激光预判`
+            : `例如：v${targetVer} 修复炮口贴墙自杀，优化 3 跳反弹封路与自身弹道限额`);
       }
 
       const btnReady = $('btnToggleReady');
@@ -875,15 +890,24 @@
     applyLobbyTabVisibility(hasCompletedRounds);
   }
 
+  function isHeaderPureMode(h) {
+    if (!h) return false;
+    if (h.powerupsOn === false || h.ladderMode === 'pure') return true;
+    if (h.powerupsOn === true) return false;
+    return !state.ladderReplay && state.room?.config?.powerupsOn === false;
+  }
+
   function renderMatchHeader() {
     const h = state.liveHeader || state.room?.liveHeader;
     if (!h) return;
+    const isPure = isHeaderPureMode(h);
+    const pureSuffix = isPure ? ' · 无道具纯主炮' : '';
     $('matchStageBadge').textContent = state.ladderReplay
-      ? `天梯回放 · 第 ${h.gameNo}/${h.totalGames || 10} 局${h.swapped ? '（换边）' : ''}`
+      ? `天梯${isPure ? '（无道具）' : ''}回放 · 第 ${h.gameNo}/${h.totalGames || 10} 局${h.swapped ? '（换边）' : ''}`
       : state.replayMode
       ? `本地录像回放 R${h.roundNo} · G${h.gameNo}`
       : `第 ${h.roundNo}/${state.room?.maxRounds || 4} 轮 · 第 ${h.gameNo}/${h.totalGames} 局`;
-    $('matchSeed').textContent = `Seed #${h.seed} · ${h.cols}×${h.rows}`;
+    $('matchSeed').textContent = `Seed #${h.seed} · ${h.cols}×${h.rows}${pureSuffix}`;
 
     const isHost = !!state.room?.isHost;
     document.querySelectorAll('.speed-btn').forEach(b => {
@@ -931,7 +955,9 @@
       return { t: ev.t, tStr, kind: 'wallbreak', css: 'feed-wallbreak', color: '#4aa8d8', text, highlight: '' };
     }
     if (ev.type === 'overtime') {
-      const text = `拖入平局，剩余 ${ev.survivors?.length || 2} 辆坦克进入 ${ev.cols}×${ev.rows} 高爆缩圈加时赛`;
+      const isPure = isHeaderPureMode(header);
+      const otLabel = isPure ? '纯主炮缩圈决胜加时赛' : '高爆缩圈加时赛';
+      const text = `拖入平局，剩余 ${ev.survivors?.length || 2} 辆坦克进入 ${ev.cols}×${ev.rows} ${otLabel}`;
       return { t: ev.t, tStr, kind: 'overtime', css: 'feed-overtime', color: '#e5534b', text, highlight: text };
     }
 
@@ -1203,7 +1229,7 @@
         clockEl.textContent = otStr;
         clockEl.classList.add('clock-overtime');
       }
-      const otSeedStr = `Seed #${h.seed} · 加时 ${ot.cols}×${ot.rows}`;
+      const otSeedStr = `Seed #${h.seed} · 加时 ${ot.cols}×${ot.rows}${isHeaderPureMode(h) ? ' · 无道具纯主炮' : ''}`;
       if ($('matchSeed').textContent !== otSeedStr) $('matchSeed').textContent = otSeedStr;
     } else {
       const clockStr = `${f.t.toFixed(1)}s / ${h.maxGameSec}s`;
@@ -1711,6 +1737,7 @@
         : `# 房间 ${room.code} · 第 ${roundNo} 轮完整比赛战报`,
       '',
       `- **导出时间**：${new Date().toISOString()}`,
+      `- **武器规则模式**：${room.config?.powerupsOn !== false ? '标准道具赛（随机刷新特殊武器）' : '无道具纯主炮赛（禁用全部道具）'}`,
       `- **导出方式**：浏览器本地零流量汇总（绝无服务器补拉、不含任何玩家源码）`,
       `- **本轮逐帧录像本地缓存状态**：已缓存 \`${cachedGames.length}/${totalGames}\` 局${missingGames.length ? `（缺缓存局号：${missingGames.join(', ')}）` : '（完整）'}`,
       '',
@@ -2117,8 +2144,8 @@
         honors: isFinal ? (room.honors || []) : [],
         replays,
         title: isFinal
-          ? `房间 ${room.code} · 全 ${targetRounds.length} 轮完整离线回放 (${replays.length}/${totalGames} 局)`
-          : `房间 ${room.code} · 第 ${roundNo} 轮离线可播放回放 (${replays.length}/${totalGames} 局)`,
+          ? `房间 ${room.code}${room.config?.powerupsOn === false ? '（无道具纯主炮）' : ''} · 全 ${targetRounds.length} 轮完整离线回放 (${replays.length}/${totalGames} 局)`
+          : `房间 ${room.code}${room.config?.powerupsOn === false ? '（无道具纯主炮）' : ''} · 第 ${roundNo} 轮离线可播放回放 (${replays.length}/${totalGames} 局)`,
         rendererSource,
         exporterSource,
       });
@@ -2387,6 +2414,26 @@
   $('joinRole').onchange = syncJoinShareVisibility;
   syncJoinShareVisibility();
 
+  function setCreatePowerupsMode(powerupsOn) {
+    const chk = $('createPowerups');
+    if (chk) chk.checked = Boolean(powerupsOn);
+    document.querySelectorAll('#createWeaponModeSeg .seg-mode-btn').forEach(btn => {
+      const active = (btn.dataset.powerups === 'on') === Boolean(powerupsOn);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    const otLbl = $('lblCreateOvertime');
+    if (otLbl) {
+      otLbl.textContent = powerupsOn
+        ? '开启平局高爆缩圈加时赛（120s 未分胜负缩圈 45s 决胜）'
+        : '开启平局纯主炮缩圈加时赛（120s 未分胜负缩圈 45s 决胜）';
+    }
+  }
+  document.querySelectorAll('#createWeaponModeSeg .seg-mode-btn').forEach(btn => {
+    btn.onclick = () => setCreatePowerupsMode(btn.dataset.powerups === 'on');
+  });
+  setCreatePowerupsMode($('createPowerups') ? $('createPowerups').checked : true);
+
   function setFormError(id, msg) {
     const el = $(id);
     if (!el) return;
@@ -2537,6 +2584,22 @@
       });
     } catch (err) { toast(err.message, true); }
   };
+  if ($('selHostPowerups')) {
+    $('selHostPowerups').onchange = async () => {
+      const wantOn = $('selHostPowerups').value === 'on';
+      try {
+        await api(`/api/rooms/${state.code}/powerups`, {
+          method: 'POST',
+          body: JSON.stringify({ token: state.token, powerupsOn: wantOn }),
+        });
+      } catch (err) {
+        if ($('selHostPowerups') && state.room?.config) {
+          $('selHostPowerups').value = state.room.config.powerupsOn !== false ? 'on' : 'off';
+        }
+        toast(err.message, true);
+      }
+    };
+  }
   if ($('selHostMapSize')) {
     $('selHostMapSize').onchange = async () => {
       try {
@@ -3066,9 +3129,12 @@
   $('btnCloseDoc').onclick = () => $('docModal').classList.add('hidden');
   document.querySelector('.modal-backdrop').onclick = () => $('docModal').classList.add('hidden');
 
-  // ══════════════════════════ 天梯赛 (Ladder) ══════════════════════════
+  // ══════════════════════════ 天梯赛 (Ladder · 双赛道) ══════════════════════════
   const GATEKEEPER_ID = 'gatekeeper_fablev2';
   const ladder = {
+    mode: 'standard',     // 'standard' | 'pure'
+    portalMode: 'standard',
+    portalSummary: null,
     authToken: (() => { try { return localStorage.getItem('ladder_auth') || ''; } catch (_) { return ''; } })(),
     requirePasscode: true,
     data: null,
@@ -3083,6 +3149,10 @@
     fileName: '',
     submitting: false,
   };
+
+  function ladderTrackName(mode = ladder.mode) {
+    return mode === 'pure' ? '无道具纯主炮榜' : '标准道具榜';
+  }
 
   function ladderSaveToken(tok) {
     ladder.authToken = tok || '';
@@ -3113,30 +3183,72 @@
       });
     } catch (_) { return null; }
   }
-  async function idbPutLatest(key, val) {
+  async function idbPutLatest(trackMode, challengeId, val) {
     try {
       const db = await idbOpen();
       await new Promise(resolve => {
         const tx = db.transaction('records', 'readwrite');
         const store = tx.objectStore('records');
-        store.clear();
-        store.put(val, key);
+        store.put({ challengeId, val }, `track_${trackMode}`);
         tx.oncomplete = () => resolve();
         tx.onerror = () => resolve();
       });
     } catch (_) {}
   }
 
-  function openLadderView() {
+  function syncLadderTrackTabUI() {
+    const sum = ladder.data?.tracksSummary || ladder.portalSummary || null;
+    document.querySelectorAll('#ladderTrackTabs [data-ladder-mode]').forEach(btn => {
+      const m = btn.dataset.ladderMode === 'pure' ? 'pure' : 'standard';
+      const active = m === ladder.mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      const label = m === 'pure' ? '无道具纯主炮榜' : '标准道具榜';
+      const cnt = sum && sum[m] && typeof sum[m].rankedCount === 'number' ? sum[m].rankedCount : null;
+      btn.innerHTML = cnt != null ? `${label}<span class="track-cnt">${cnt}</span>` : label;
+    });
+    if ($('ladderBoardTitle')) $('ladderBoardTitle').textContent = ladderTrackName(ladder.mode);
+    if ($('ladderRecordTitle')) {
+      $('ladderRecordTitle').textContent = `最近一次挑战记录（${ladder.mode === 'pure' ? '无道具榜' : '道具榜'}）`;
+    }
+  }
+
+  function setLadderMode(nextMode) {
+    const norm = nextMode === 'pure' ? 'pure' : 'standard';
+    const changed = ladder.mode !== norm;
+    ladder.mode = norm;
+    ladder.portalMode = norm;
+    if (changed) {
+      ladder.expandedDefIds.clear();
+      ladder.record = null;
+    }
+    syncLadderTrackTabUI();
+    loadLadder();
+  }
+
+  function openLadderView(initialMode = null) {
+    if (initialMode === 'pure' || initialMode === 'standard') {
+      if (ladder.mode !== initialMode) {
+        ladder.mode = initialMode;
+        ladder.expandedDefIds.clear();
+        ladder.record = null;
+      }
+    }
+    syncLadderTrackTabUI();
     showView('viewLadder');
     loadLadder();
   }
 
   async function loadLadder() {
+    const reqMode = ladder.mode;
     try {
-      const data = await api(`/api/ladder${ladder.authToken ? `?token=${encodeURIComponent(ladder.authToken)}` : ''}`);
+      const qsParams = new URLSearchParams({ mode: reqMode });
+      if (ladder.authToken) qsParams.set('token', ladder.authToken);
+      const data = await api(`/api/ladder?${qsParams.toString()}`);
+      if (reqMode !== ladder.mode) return;
       if (ladder.authToken && !data.me) ladderSaveToken('');
       ladder.data = data;
+      if (data.tracksSummary) ladder.portalSummary = data.tracksSummary;
       renderLadder();
       if (data.me?.activeJobId && ladder.pollingJobId !== data.me.activeJobId) {
         startLadderPolling(data.me.activeJobId);
@@ -3155,22 +3267,28 @@
   function renderLadder() {
     const d = ladder.data;
     if (!d) return;
+    syncLadderTrackTabUI();
+    const isPure = (d.mode || ladder.mode) === 'pure';
     const rules = d.rules || {};
     $('ladderRulePills').innerHTML = [
       `<span class="meta-pill accent">1v1 单挑</span>`,
+      isPure
+        ? `<span class="meta-pill pure">无道具 · 纯主炮硬核弹道</span>`
+        : `<span class="meta-pill">随机道具开启</span>`,
       `<span class="meta-pill">${rules.pairsCount || 5} 组地图 × 正反换边 = ${rules.maxGames || 10} 局</span>`,
       `<span class="meta-pill">先胜 ${rules.earlyStopWins || 6} 局提前结束</span>`,
       `<span class="meta-pill">地形 ${String(rules.mapSize || '7x7').replace('x', '×')}</span>`,
-      `<span class="meta-pill ot">击败守门员 Fable v2 方可入榜</span>`,
+      `<span class="meta-pill ot">击败守门员 Fable v2 方可入本榜</span>`,
     ].join('');
 
     const me = d.me;
     const idBox = $('ladderIdentityBox');
     if (me) {
+      const boardShort = isPure ? '无道具榜' : '道具榜';
       idBox.innerHTML = `
         <span class="id-name">${escapeHtml(me.nickname)}</span>
         ${me.ranked ? `<span class="badge model">${escapeHtml(me.baseModel)}</span>` : ''}
-        <span class="badge">${me.ranked ? `第 ${me.rank} 名` : '未入榜'}</span>
+        <span class="badge ${isPure && me.ranked ? 'warn' : ''}">${boardShort} · ${me.ranked ? `第 ${me.rank} 名` : '未入榜'}</span>
         <span class="muted small">胜 ${me.wins} / ${me.totalMatches}</span>
         <button type="button" id="btnLadderLogout" class="btn-xs">退出登录</button>`;
       $('btnLadderLogout').onclick = () => {
@@ -3181,7 +3299,7 @@
         loadLadder();
       };
     } else {
-      idBox.innerHTML = `<button type="button" id="btnLadderLogin" class="btn-primary btn-xs">登录 / 注册</button>`;
+      idBox.innerHTML = `<button type="button" id="btnLadderLogin" class="btn-primary btn-xs">登录 / 注册（双榜通用）</button>`;
       $('btnLadderLogin').onclick = () => openLadderModal(null, 'recover');
     }
 
@@ -3267,7 +3385,10 @@
       rows.push(renderLadderRow(s, s.playerId, isMe ? 'me-row' : '', `<span class="rank-medal${medal}">#${s.rank}</span>`, btn));
     }
     if (!rows.length) {
-      rows.push(`<tr><td colspan="6" class="ladder-empty">榜单虚位以待 · 第一个击败守门员 Fable v2 的人将登顶第 1 名</td></tr>`);
+      const emptyMsg = (d.mode || ladder.mode) === 'pure'
+        ? '无道具纯主炮榜虚位以待 · 第一个在纯主炮规则下击败守门员 Fable v2 的人将登顶第 1 名'
+        : '榜单虚位以待 · 第一个击败守门员 Fable v2 的人将登顶第 1 名';
+      rows.push(`<tr><td colspan="6" class="ladder-empty">${emptyMsg}</td></tr>`);
     }
     const gk = d.gatekeeper || {};
     const gkBtn = myRank
@@ -3336,12 +3457,12 @@
     $('ladderNickWrap').classList.toggle('hidden', mode === 'recover');
     if (!ladder.target) {
       if (mode === 'recover') {
-        $('ladderModalTitle').textContent = '登录天梯赛';
-        $('ladderModalTarget').textContent = '输入你当初注册专属昵称时使用的天梯口令即可登录。';
+        $('ladderModalTitle').textContent = '登录天梯赛（双榜通用）';
+        $('ladderModalTarget').textContent = '输入你注册专属昵称时使用的天梯口令即可登录，同一身份可同时征战「标准道具榜」与「无道具纯主炮榜」。';
         $('btnLadderSubmit').textContent = '登录';
       } else {
-        $('ladderModalTitle').textContent = '注册天梯赛';
-        $('ladderModalTarget').textContent = '输入天梯专用口令并设置唯一专属昵称（兼坦克名），注册后口令与昵称永久绑定。';
+        $('ladderModalTitle').textContent = '注册天梯赛（双榜通用）';
+        $('ladderModalTarget').textContent = '输入天梯专用口令并设置唯一专属昵称（兼坦克名），一码通行道具榜与无道具榜，双榜排名与守擂代码各自独立。';
         $('btnLadderSubmit').textContent = '注册并登录';
       }
     }
@@ -3350,25 +3471,35 @@
   function openLadderModal(target, authMode = 'recover') {
     ladder.target = target;
     const isAuthOnly = !target;
+    const isPure = ladder.mode === 'pure';
     $('ladderModalError').classList.add('hidden');
     $('ladderAuthFields').classList.toggle('hidden', !isAuthOnly);
     $('ladderDropZone').classList.toggle('hidden', isAuthOnly);
     $('ladderModelBlock').classList.toggle('hidden', isAuthOnly);
+    const trackTag = $('ladderModalTrackTag');
+    if (trackTag) {
+      trackTag.classList.toggle('hidden', isAuthOnly);
+      trackTag.classList.toggle('pure', isPure);
+      trackTag.textContent = isPure
+        ? '当前挑战赛道：无道具纯主炮榜 · 全场禁用道具（纯几何弹道对决）'
+        : '当前挑战赛道：标准道具榜 · 随机刷新 8 种特殊武器';
+    }
 
     if (isAuthOnly) {
       setLadderAuthMode(authMode === 'register' ? 'register' : 'recover');
     } else {
       const rules = ladder.data?.rules || {};
       const games = `${rules.maxGames || 10} 局（先胜 ${rules.earlyStopWins || 6} 局即结束）`;
+      const boardName = ladderTrackName(ladder.mode);
       if (target.kind === 'gatekeeper') {
-        $('ladderModalTitle').textContent = '闯关入榜';
-        $('ladderModalTarget').textContent = `对手：守门员 · ${target.nickname} · ${games}，胜场多于对方即入榜。`;
+        $('ladderModalTitle').textContent = `闯关入榜 · ${boardName}`;
+        $('ladderModalTarget').textContent = `对手：守门员 · ${target.nickname} · ${games}，胜场多于对方即进入${boardName}。`;
       } else if (target.kind === 'self') {
-        $('ladderModalTitle').textContent = '更新守擂代码';
-        $('ladderModalTarget').textContent = `新代码 vs 你当前的守擂代码 · ${games}，新代码胜场更多才会替换。`;
+        $('ladderModalTitle').textContent = `更新守擂代码 · ${boardName}`;
+        $('ladderModalTarget').textContent = `新代码 vs 你在${boardName}当前的守擂代码 · ${games}，新代码胜场更多才会替换（不影响另一榜单守擂代码）。`;
       } else {
-        $('ladderModalTitle').textContent = `挑战第 ${target.rank} 名`;
-        $('ladderModalTarget').textContent = `对手：${target.nickname} · ${games}，获胜即顶替其名次并更新你的守擂代码。`;
+        $('ladderModalTitle').textContent = `挑战${boardName}第 ${target.rank} 名`;
+        $('ladderModalTarget').textContent = `对手：${target.nickname} · ${games}，获胜即顶替其在${boardName}的名次并更新本榜守擂代码。`;
       }
       $('btnLadderSubmit').textContent = '提交代码并开始挑战';
       if (ladder.data?.me?.ranked && ladder.data?.me?.baseModel) {
@@ -3423,7 +3554,7 @@
           if (!passcode) throw new Error('请输入天梯口令');
           const res = await api('/api/ladder/auth', {
             method: 'POST',
-            body: JSON.stringify({ passcode, mode: 'recover' }),
+            body: JSON.stringify({ passcode, mode: 'recover', ladderMode: ladder.mode }),
           });
           ladderSaveToken(res.authToken);
           ladder.data = res.ladder;
@@ -3434,7 +3565,7 @@
           if (nickname.length < 2) throw new Error('请填写 2–18 个字符的专属昵称');
           const res = await api('/api/ladder/auth', {
             method: 'POST',
-            body: JSON.stringify({ passcode, nickname, mode: 'auto' }),
+            body: JSON.stringify({ passcode, nickname, mode: 'auto', ladderMode: ladder.mode }),
           });
           ladderSaveToken(res.authToken);
           ladder.data = res.ladder;
@@ -3459,6 +3590,7 @@
         method: 'POST',
         body: JSON.stringify({
           authToken: ladder.authToken,
+          ladderMode: ladder.mode,
           baseModel,
           targetId: ladder.target.id,
           code: ladder.fileCode,
@@ -3501,13 +3633,16 @@
           ladder.pollingJobId = '';
           if (job.status === 'done') {
             const won = job.succeeded;
-            let msg = `挑战结束 ${job.challengerWins} : ${job.defenderWins}`;
+            const bShort = job.ladderMode === 'pure' ? '【无道具榜】' : '【道具榜】';
+            let msg = `${bShort}挑战结束 ${job.challengerWins} : ${job.defenderWins}`;
             if (job.challengeType === 'gatekeeper') msg += won ? ' · 成功入榜' : ' · 未能击败守门员';
             else if (job.challengeType === 'self_upgrade') msg += won ? ' · 守擂代码已更新' : ' · 新代码未胜出，保留原守擂代码';
             else msg += won ? ` · 攻擂成功，升至第 ${job.rankAfter} 名` : ' · 攻擂失败，名次不变';
             toast(msg, !won);
             await loadLadder();
-            loadLadderRecord(true);
+            if ((job.ladderMode || 'standard') === ladder.mode) {
+              loadLadderRecord(true);
+            }
           } else {
             toast(`挑战异常中止：${job.error || '未知错误'}`, true);
             loadLadder();
@@ -3549,7 +3684,8 @@
       pct = 100;
       badge = '异常中止';
     }
-    $('ladderJobTitle').textContent = job.status === 'done' || job.status === 'error' ? '挑战已结束' : '挑战进行中';
+    const jobBoardTag = job.ladderMode === 'pure' ? '无道具榜 · ' : '道具榜 · ';
+    $('ladderJobTitle').textContent = `${jobBoardTag}${job.status === 'done' || job.status === 'error' ? '挑战已结束' : '挑战进行中'}`;
     $('ladderJobBadge').textContent = badge;
     $('ladderJobPct').textContent = `${pct}%`;
     $('ladderJobFill').style.width = `${pct}%`;
@@ -3574,6 +3710,7 @@
   }
 
   async function loadLadderRecord(force) {
+    const reqMode = ladder.mode;
     const meta = ladder.data?.me?.latestChallengeMeta;
     if (!meta || !ladder.authToken) return;
     if (!force && ladder.record && ladder.record.challengeId === meta.challengeId) {
@@ -3583,20 +3720,25 @@
     if (ladder.recordLoading) return;
     ladder.recordLoading = true;
     try {
-      let rec = await idbGet(meta.challengeId);
+      let cachedWrap = await idbGet(`track_${reqMode}`);
+      let rec = cachedWrap && cachedWrap.challengeId === meta.challengeId ? cachedWrap.val : null;
       if (!rec) {
         $('ladderRecordBadge').textContent = '加载中...';
-        const res = await fetch(`/api/ladder/record?token=${encodeURIComponent(ladder.authToken)}`);
+        const res = await fetch(`/api/ladder/record?mode=${encodeURIComponent(reqMode)}&token=${encodeURIComponent(ladder.authToken)}`);
         if (!res.ok) throw new Error('挑战记录加载失败');
         rec = await res.json();
-        if (rec?.challengeId) idbPutLatest(rec.challengeId, rec);
+        if (rec?.challengeId) idbPutLatest(reqMode, rec.challengeId, rec);
       }
-      ladder.record = rec;
+      if (reqMode === ladder.mode) {
+        ladder.record = rec;
+      }
     } catch (err) {
       toast(err.message, true);
     } finally {
       ladder.recordLoading = false;
-      renderLadderRecord();
+      if (reqMode === ladder.mode) {
+        renderLadderRecord();
+      }
     }
   }
 
@@ -3654,7 +3796,8 @@
         if (g) startGameVideoExport(g.pack, { isLadder: true });
       };
     });
-    const fileTag = `ladder_${String(rec.challengerNickname).replace(/[^\w\-\u4e00-\u9fa5]+/g, '_')}_${String(rec.challengeId).slice(-6)}`;
+    const recPure = rec.ladderMode === 'pure' || rec.powerupsOn === false;
+    const fileTag = `ladder_${recPure ? 'pure_' : ''}${String(rec.challengerNickname).replace(/[^\w\-\u4e00-\u9fa5]+/g, '_')}_${String(rec.challengeId).slice(-6)}`;
     $('btnLrHtml').onclick = () => exportLadderHtml(rec, fileTag);
     $('btnLrJson').onclick = () => {
       triggerLocalDownload(`${fileTag}.json`, JSON.stringify(rec));
@@ -3711,7 +3854,7 @@
         completedRounds: [{ roundNo: 1, weight: 1, games: rec.games.map(({ pack, ...rest }) => rest) }],
         honors: [],
         replays: rec.games.map(g => ({ roundNo: 1, gameNo: g.gameNo, pack: g.pack })),
-        title: `天梯赛 · ${rec.challengerNickname} vs ${rec.defenderDisplayTank || rec.defenderNickname} · ${rec.challengerWins}:${rec.defenderWins}`,
+        title: `天梯赛（${rec.ladderMode === 'pure' || rec.powerupsOn === false ? '无道具纯主炮榜' : '标准道具榜'}）· ${rec.challengerNickname} vs ${rec.defenderDisplayTank || rec.defenderNickname} · ${rec.challengerWins}:${rec.defenderWins}`,
         rendererSource,
         exporterSource,
       });
@@ -3724,24 +3867,61 @@
 
   // Portal & ladder bindings
   $('btnPortalMulti').onclick = () => showView('viewEntry');
-  $('btnPortalLadder').onclick = () => openLadderView();
+  $('btnPortalLadder').onclick = () => openLadderView(ladder.portalMode);
 
-  // Portal: real top-3 from the ladder API; the block stays hidden when the board is empty or the call fails.
-  async function renderPortalLadderTop() {
+  function drawPortalLadderTopFromSummary() {
     const box = $('portalLadderTop');
     if (!box) return;
-    try {
-      const data = await api('/api/ladder');
-      const top = (data.standings || []).slice(0, 3);
-      if (!top.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
-      box.innerHTML = `<span class="pt3-head"><span>榜单前 ${top.length}</span><span>胜 / 场</span></span>` + top.map(s => `
+    const sum = ladder.portalSummary;
+    if (!sum) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    const stdTop = sum.standard?.top3 || [];
+    const pureTop = sum.pure?.top3 || [];
+    if (!stdTop.length && !pureTop.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    const curMode = ladder.portalMode === 'pure' ? 'pure' : 'standard';
+    const top = curMode === 'pure' ? pureTop : stdTop;
+    const rowsHtml = top.length
+      ? top.map(s => `
         <span class="pt3-row">
           <span class="rank-medal${s.rank <= 3 ? ` r${s.rank}` : ''}">${s.rank}</span>
           <span class="pt3-name">${escapeHtml(s.nickname)}</span>
           <span class="pt3-model">${escapeHtml(s.baseModel)}</span>
           <span class="pt3-wl">${Number(s.wins) || 0}/${Number(s.totalMatches) || 0}</span>
-        </span>`).join('');
-      box.classList.remove('hidden');
+        </span>`).join('')
+      : `<span class="pt3-empty">无道具榜虚位以待 · 点击抢占榜首</span>`;
+    box.innerHTML = `
+      <span class="pt3-head">
+        <span class="pt3-tabs" role="tablist" aria-label="天梯预览切换">
+          <span role="tab" tabindex="0" class="pt3-tab ${curMode === 'standard' ? 'active' : ''}" data-pt3-mode="standard">道具榜</span>
+          <span role="tab" tabindex="0" class="pt3-tab ${curMode === 'pure' ? 'active' : ''}" data-pt3-mode="pure">无道具榜</span>
+        </span>
+        <span>胜 / 场</span>
+      </span>` + rowsHtml;
+    box.classList.remove('hidden');
+    box.querySelectorAll('[data-pt3-mode]').forEach(tab => {
+      const switchTab = ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        ladder.portalMode = tab.dataset.pt3Mode || tab.getAttribute('data-pt3-mode') || 'standard';
+        drawPortalLadderTopFromSummary();
+      };
+      tab.onclick = switchTab;
+      tab.onkeydown = ev => {
+        if (ev.key === 'Enter' || ev.key === ' ') switchTab(ev);
+      };
+    });
+  }
+
+  // Portal: real top-3 from the ladder API; shows dual-track switch when at least one track has players.
+  async function renderPortalLadderTop() {
+    const box = $('portalLadderTop');
+    if (!box) return;
+    try {
+      const data = await api('/api/ladder');
+      ladder.portalSummary = data.tracksSummary || {
+        standard: { rankedCount: (data.standings || []).length, top3: (data.standings || []).slice(0, 3) },
+        pure: { rankedCount: 0, top3: [] },
+      };
+      drawPortalLadderTopFromSummary();
     } catch (_) {
       box.classList.add('hidden');
     }
@@ -3832,6 +4012,9 @@
   });
   document.querySelectorAll('.btn-back-portal').forEach(b => { b.onclick = () => showView('viewPortal'); });
   $('btnLadderRefresh').onclick = () => loadLadder();
+  document.querySelectorAll('#ladderTrackTabs [data-ladder-mode]').forEach(btn => {
+    btn.onclick = () => setLadderMode(btn.dataset.ladderMode);
+  });
   $('btnLadderSubmit').onclick = () => submitLadderModal();
   document.querySelectorAll('[data-close="ladderModal"]').forEach(el => { el.onclick = () => closeLadderModal(); });
   document.querySelectorAll('[data-auth-mode]').forEach(b => { b.onclick = () => setLadderAuthMode(b.dataset.authMode); });
@@ -3892,14 +4075,15 @@
     }
   }).catch(() => {});
 
-  // Auto-fill ?room=CODE or open ?view=ladder
+  // Auto-fill ?room=CODE or open ?view=ladder(&mode=pure)
   const qs = new URLSearchParams(location.search);
   const qRoom = qs.get('room');
   const qView = qs.get('view');
+  const qMode = qs.get('mode');
   if (qRoom) {
     $('joinCode').value = qRoom.toUpperCase();
     showView('viewEntry');
   } else if (qView === 'ladder') {
-    openLadderView();
+    openLadderView(qMode === 'pure' ? 'pure' : 'standard');
   }
 })();

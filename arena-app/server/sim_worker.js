@@ -9,7 +9,7 @@ parentPort.on('message', msg => {
   try {
     let result;
     if (type === 'preflight') {
-      result = runPreflight(payload.code);
+      result = runPreflight(payload.code, { powerupsOn: payload.powerupsOn !== false });
     } else if (type === 'runGame') {
       result = runGame(payload, {
         onProgress(p) {

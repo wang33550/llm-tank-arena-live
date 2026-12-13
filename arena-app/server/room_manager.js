@@ -624,6 +624,37 @@ class RoomManager {
     };
   }
 
+  setPowerupsMode(code, token, powerupsOnRaw) {
+    const room = this.getRoom(code);
+    if (!room) throw new Error('房间不存在。');
+    if (token !== room.hostToken) throw new Error('仅房主可以调整比赛道具规则。');
+    if (room.phase !== 'LOBBY') {
+      throw new Error('仅第 1 轮开战前（备战室）可切换道具模式，开赛后整场 4 轮锁定不可更改。');
+    }
+    const nextOn = Boolean(powerupsOnRaw);
+    let resetReadyCount = 0;
+    if (room.config.powerupsOn !== nextOn) {
+      room.config.powerupsOn = nextOn;
+      for (const s of room.seats) {
+        if (s.playerToken && s.ready) {
+          s.ready = false;
+          resetReadyCount += 1;
+        }
+      }
+      this._touchRoom(room);
+      this.broadcastEvent(room, {
+        type: 'rules_updated',
+        powerupsOn: nextOn,
+        resetReadyCount,
+      });
+      this.broadcastRoomState(room);
+    }
+    return {
+      powerupsOn: room.config.powerupsOn,
+      resetReadyCount,
+    };
+  }
+
   async uploadAndPreflight(code, token, payload) {
     const room = this.getRoom(code);
     if (!room) throw new Error('房间不存在。');
@@ -640,7 +671,10 @@ class RoomManager {
     const iterationNote = String(payload.iterationNote || '').trim().slice(0, 160);
     const srcCode = String(payload.code || '');
 
-    const report = await runWorkerTask('preflight', { code: srcCode });
+    const report = await runWorkerTask('preflight', {
+      code: srcCode,
+      powerupsOn: room.config.powerupsOn !== false,
+    });
 
     seat.tankName = tankName || seat.tankName;
     seat.baseModel = baseModel || seat.baseModel;
@@ -852,6 +886,7 @@ class RoomManager {
       durationSec: gameResult.durationSec,
       timedOut: gameResult.timedOut,
       maxGameSec: room.config.maxGameSec,
+      powerupsOn: room.config.powerupsOn !== false,
       roundWeight,
       priorScores,
       players: playersPayload.map(p => ({
@@ -1280,6 +1315,7 @@ class RoomManager {
       durationSec: g.durationSec,
       timedOut: g.timedOut,
       maxGameSec: room.config.maxGameSec,
+      powerupsOn: room.config.powerupsOn !== false,
       roundWeight: getRoundWeight(g.roundNo, room.config.progressiveScoring),
       priorScores: g.priorScores || {},
       players: Array.isArray(g.players) && g.players.length

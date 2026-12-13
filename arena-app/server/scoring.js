@@ -346,10 +346,14 @@ function buildPlayerDiagnostic(room, roundNo, seatId) {
     avgShotsPerGame: Number((o.firePresses / Math.max(1, currentRound.games.length)).toFixed(1)),
   }));
 
+  const powerupsOn = room.config?.powerupsOn !== false;
+  const modeLabel = powerupsOn ? '标准道具赛（随机刷新特殊武器）' : '无道具纯主炮赛（禁用全部道具，墙体恒定不变）';
+
   const jsonPacket = {
     scopeNotice: `Strictly scoped to completed rounds 1..${roundNo} of Room ${room.code}. Zero external match data or opponent source code included.`,
     roomCode: room.code,
     roundNo,
+    powerupsOn,
     seatId,
     tankName: seat.tankName,
     baseModel: seat.baseModel,
@@ -385,12 +389,27 @@ function buildPlayerDiagnostic(room, roundNo, seatId) {
     preDeathSlices,
   };
 
+  const promptRules = [
+    `1. 必须保持单文件纯 JS（禁止 require/import/fetch），保留 TT.registerAI(...) 接口，禁止写死 9x9 地图尺寸，必须动态读取 obs.cols / obs.rows / obs.cell / obs.origin / obs.walls；`,
+    `2. 重点修复本轮高频死因：${Object.keys(deathCauses).join('、') || '进一步提升击杀效率与主动压迫'}（特别检查炮口顶墙开火与自身子弹反弹自杀拦截）；`,
+    `3. 保持单帧平均耗时 < 6ms（稳态硬上限 50ms，预检均帧 ≤ 8ms），确保不超时；`,
+  ];
+  if (!powerupsOn) {
+    promptRules.push(
+      `4. 本场为【无道具纯主炮赛】（obs.powerupsOn === false）：全场无道具箱、无导弹/地雷/死亡射线/破墙器，常规局迷宫墙体恒定不变（仅超时缩圈加时赛会换小图）；请精简掉冗余的抢道具与每帧拆墙重算逻辑，将全部算力预算集中于多跳几何反弹瞄准、未来弹道预测躲避、自身在场反弹弹限额控制与走廊卡位博弈；`,
+      `5. 简要列出你本次改了哪 3 个点，方便我填写本轮迭代说明。`
+    );
+  } else {
+    promptRules.push(`4. 简要列出你本次改了哪 3 个点，方便我填写本轮迭代说明。`);
+  }
+
   const mdLines = [
     `# 第 ${roundNo} 轮战报诊断包 · ${seat.tankName} (v${seat.currentVersion})`,
     ``,
     `> **公平声明**：本诊断包仅包含房间 \`${room.code}\` 已完成的第 1–${roundNo} 轮官方比赛遥测，不含任何对手源码与场外数据。`,
     ``,
     `## 1. 本轮核心成绩（第 ${roundNo} 轮 / ${currentRound.games.length} 局）`,
+    `- **武器规则模式**：${modeLabel}`,
     `- **本轮总分**：\`${jsonPacket.roundSummary.roundScore}\` 分（累计总分 \`${jsonPacket.roundSummary.cumulativeScore}\`，当前总榜第 **#${jsonPacket.roundSummary.overallRankAfterRound}** 名）`,
     `- **击败 / 阵亡 / 自杀 / 吃鸡**：\`${rKills}\` 杀 / \`${rDeaths}\` 死 / \`${rSuicides}\` 自杀 / \`${rWins}\` 吃鸡`,
     `- **场均存活**：\`${jsonPacket.roundSummary.avgSurvivalSec}s\`（占局时 \`${Math.round(jsonPacket.roundSummary.avgSurvivalRatio * 100)}%\`）`,
@@ -425,12 +444,9 @@ function buildPlayerDiagnostic(room, roundNo, seatId) {
     ``,
     `## 6. 一键复制给 AI 的定向迭代 Prompt（直接连同你当前代码粘贴）`,
     '```text',
-    `这是我的迷宫坦克 AI（当前版本 v${seat.currentVersion}）在房间 ${room.code} 第 ${roundNo} 轮（${currentRound.games.length} 局，单局上限 ${room.config?.maxGameSec || 120}s）的官方真实对战诊断数据。`,
+    `这是我的迷宫坦克 AI（当前版本 v${seat.currentVersion}）在房间 ${room.code} 第 ${roundNo} 轮（${currentRound.games.length} 局，单局上限 ${room.config?.maxGameSec || 120}s，模式：${powerupsOn ? '标准道具赛 obs.powerupsOn=true' : '无道具纯主炮赛 obs.powerupsOn=false'}）的官方真实对战诊断数据。`,
     `请严格仅依据上述官方战报暴露的问题进行针对性迭代优化（不得引入外部刷参数据），输出一版可直接运行的单文件 JavaScript 代码：`,
-    `1. 必须保持单文件纯 JS（禁止 require/import/fetch），保留 TT.registerAI(...) 接口，禁止写死 9x9 地图尺寸，必须动态读取 obs.cols / obs.rows / obs.cell / obs.origin / obs.walls；`,
-    `2. 重点修复本轮高频死因：${Object.keys(deathCauses).join('、') || '进一步提升击杀效率与主动压迫'}（特别检查炮口顶墙开火与自身子弹反弹自杀拦截）；`,
-    `3. 保持单帧平均耗时 < 6ms（稳态硬上限 30ms），确保不超时；`,
-    `4. 简要列出你本次改了哪 3 个点，方便我填写本轮迭代说明。`,
+    ...promptRules,
     '```',
   ];
 

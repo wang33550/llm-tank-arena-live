@@ -320,7 +320,7 @@ function buildOfflineAppScript(docsJson) {
         lone: typeof saved.lone === 'string' ? saved.lone : 'human',
         lives: Math.max(1, Math.min(5, Number(saved.lives) || 1)),
         input: saved.input === 'mouse' ? 'mouse' : 'arrows',
-        map: ['9x9', '9x5', '11x9', '13x11'].includes(saved.map) ? saved.map : '9x9',
+        map: ['5x5', '7x7', '9x9', '9x5', '11x9', '13x11'].includes(saved.map) ? saved.map : '9x9',
         powerups: saved.powerups === 'off' ? 'off' : 'on',
         decisions: saved.decisions === 'off' ? 'off' : 'on',
         rounds: ['5', '10', '20', '0'].includes(String(saved.rounds)) ? String(saved.rounds) : '10',
@@ -932,15 +932,22 @@ function buildOfflineAppScript(docsJson) {
   function applyPreset(preset) {
     const firstCustom = Array.from(state.customAIs.keys())[0];
     const p1 = firstCustom || 'human';
+    const gk = TT.CONTROLLERS['fablev2'] ? 'fablev2' : 'fable';
     if (preset === 'duel_fable') {
-      state.mode = 'ffa'; state.ffaN = 2; state.map = '9x9';
-      state.seats = { 1: p1, 2: 'fable' };
+      state.mode = 'ffa'; state.ffaN = 2; state.map = '7x7'; state.powerups = 'on';
+      state.seats = { 1: p1, 2: gk };
+    } else if (preset === 'duel_fable_pure') {
+      state.mode = 'ffa'; state.ffaN = 2; state.map = '7x7'; state.powerups = 'off';
+      state.seats = { 1: p1, 2: gk };
     } else if (preset === 'quad') {
-      state.mode = 'ffa'; state.ffaN = 4; state.map = '9x9';
-      state.seats = { 1: p1, 2: 'fable', 3: 'claude', 4: 'chatgpt' };
+      state.mode = 'ffa'; state.ffaN = 4; state.map = '9x9'; state.powerups = 'on';
+      state.seats = { 1: p1, 2: gk, 3: 'claude', 4: 'chatgpt' };
+    } else if (preset === 'quad_pure') {
+      state.mode = 'ffa'; state.ffaN = 4; state.map = '9x9'; state.powerups = 'off';
+      state.seats = { 1: p1, 2: gk, 3: 'claude', 4: 'chatgpt' };
     } else if (preset === 'allstar9') {
-      state.mode = 'ffa'; state.ffaN = 9; state.map = '11x9';
-      state.seats = { 1: p1, 2: 'fable', 3: 'claude', 4: 'chatgpt', 5: 'gemini', 6: 'deepseek', 7: 'doubao', 8: 'grok', 9: 'qwen' };
+      state.mode = 'ffa'; state.ffaN = 9; state.map = '11x9'; state.powerups = 'on';
+      state.seats = { 1: p1, 2: gk, 3: 'claude', 4: 'chatgpt', 5: 'gemini', 6: 'deepseek', 7: 'doubao', 8: 'grok', 9: 'qwen' };
     }
     savePrefs();
     renderSetup();
@@ -968,7 +975,7 @@ function buildOfflineAppScript(docsJson) {
     G.lives = Object.fromEntries(Array.from({ length: TT.MAX_PLAYERS }, (_, i) => [i + 1, vs && i === 0 ? state.lives : 1]));
     G.teamLabel = vs ? { 1: G.names[1], 2: '围攻方' } : {};
 
-    const dims = { '9x9': [9, 9], '9x5': [9, 5], '11x9': [11, 9], '13x11': [13, 11] }[state.map] || [9, 9];
+    const dims = { '5x5': [5, 5], '7x7': [7, 7], '9x9': [9, 9], '9x5': [9, 5], '11x9': [11, 9], '13x11': [13, 11] }[state.map] || [9, 9];
     G.wide = state.map === '9x5';
     TT.setBoardSize(dims[0], dims[1]);
 
@@ -1504,9 +1511,11 @@ function buildHtml() {
           <h2><span class="step-pill">2</span>对战编队</h2>
           <div class="presets-row">
             <span class="muted small">快捷开局：</span>
-            <button type="button" class="btn-xs" data-preset="duel_fable">1v1 单挑 Fable</button>
-            <button type="button" class="btn-xs" data-preset="quad">4 人混战 (vs Fable/Claude/GPT)</button>
-            <button type="button" class="btn-xs" data-preset="allstar9">9 人全明星混战 (11×9)</button>
+            <button type="button" class="btn-xs" data-preset="duel_fable">1v1 天梯道具 (7×7 vs Fable v2)</button>
+            <button type="button" class="btn-xs" data-preset="duel_fable_pure">1v1 天梯无道具 (7×7 纯主炮)</button>
+            <button type="button" class="btn-xs" data-preset="quad">4 人道具混战</button>
+            <button type="button" class="btn-xs" data-preset="quad_pure">4 人无道具混战</button>
+            <button type="button" class="btn-xs" data-preset="allstar9">9 人全明星 (11×9)</button>
           </div>
 
           <div class="cfg-row"><label>模式</label>
@@ -1531,7 +1540,7 @@ function buildHtml() {
             <div class="seg" id="segInput"><button type="button" data-v="arrows">方向键 / WASD</button><button type="button" data-v="mouse">鼠标</button></div>
           </div>
           <div class="cfg-row"><label>地图</label>
-            <div class="seg" id="segMap"><button type="button" data-v="9x9">经典 9×9</button><button type="button" data-v="9x5">宽屏 9×5</button><button type="button" data-v="11x9">7–9人 11×9</button><button type="button" data-v="13x11">10+人 13×11</button></div>
+            <div class="seg" id="segMap"><button type="button" data-v="5x5">缩圈 5×5</button><button type="button" data-v="7x7">天梯 7×7</button><button type="button" data-v="9x9">经典 9×9</button><button type="button" data-v="9x5">宽屏 9×5</button><button type="button" data-v="11x9">7–9人 11×9</button><button type="button" data-v="13x11">10+人 13×11</button></div>
           </div>
           <div class="cfg-row"><label>道具</label>
             <div class="seg" id="segPowerups"><button type="button" data-v="on">开</button><button type="button" data-v="off">关</button></div>

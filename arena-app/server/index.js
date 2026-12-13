@@ -208,7 +208,12 @@ function createArenaServer(opts = {}) {
 
       // 0) Ladder (天梯赛) API
       if (p === '/api/ladder' && req.method === 'GET') {
-        return sendJson(res, 200, ladder.getPublicState(url.searchParams.get('token')), req);
+        return sendJson(
+          res,
+          200,
+          ladder.getPublicState(url.searchParams.get('token'), url.searchParams.get('mode')),
+          req
+        );
       }
 
       if (p === '/api/ladder/auth' && req.method === 'POST') {
@@ -221,6 +226,7 @@ function createArenaServer(opts = {}) {
           nickname: body.nickname,
           baseModel: body.baseModel,
           mode: body.mode === 'recover' ? 'recover' : 'auto',
+          ladderMode: body.ladderMode,
         });
         return sendJson(res, 200, result, req);
       }
@@ -242,7 +248,7 @@ function createArenaServer(opts = {}) {
       }
 
       if (p === '/api/ladder/record' && req.method === 'GET') {
-        const wire = ladder.getLatestRecordWire(url.searchParams.get('token'));
+        const wire = ladder.getLatestRecordWire(url.searchParams.get('token'), url.searchParams.get('mode'));
         if (!wire) return sendJson(res, 404, { error: '你还没有挑战记录' });
         const headers = {
           ...SECURITY_HEADERS,
@@ -395,6 +401,12 @@ function createArenaServer(opts = {}) {
           const body = await readJsonBody(req);
           const mapRes = manager.setMapSize(code, body.token, body.mapSize);
           return sendJson(res, 200, { ok: true, ...mapRes });
+        }
+
+        if (req.method === 'POST' && sub === 'powerups') {
+          const body = await readJsonBody(req);
+          const pwrRes = manager.setPowerupsMode(code, body.token, body.powerupsOn);
+          return sendJson(res, 200, { ok: true, ...pwrRes });
         }
 
         if (req.method === 'POST' && sub === 'preflight') {
