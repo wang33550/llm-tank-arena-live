@@ -34,6 +34,8 @@
       <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></symbol>
       <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 6l8 6-8 6zM15 6l4 6-4 6"/></symbol>
       <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></symbol>
+      <symbol id="i-grid9" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4a5 5 0 0 0 5-5c0-2.2-4-4-9-4z"/><circle cx="7.5" cy="10.5" r="1.2"/><circle cx="10.5" cy="7.5" r="1.2"/><circle cx="14.5" cy="7.5" r="1.2"/></symbol>
     </defs>
   </svg>
 
@@ -45,8 +47,10 @@
     <span class="rail-sep" aria-hidden="true"></span>
     <nav class="rail-nav">
       <button type="button" class="rail-btn active" data-nav="viewPortal" data-tip="首页" aria-label="首页"><svg class="ico"><use href="#i-home"/></svg></button>
-      <button type="button" class="rail-btn" data-nav="viewEntry" data-tip="多人混战赛" aria-label="多人混战赛"><svg class="ico"><use href="#i-arena"/></svg></button>
-      <button type="button" class="rail-btn" data-nav="viewLadder" data-tip="天梯赛" aria-label="天梯赛"><svg class="ico"><use href="#i-trophy"/></svg></button>
+      <button type="button" class="rail-btn" data-nav="viewEntry" data-tip="多人同步房间赛" aria-label="多人混战赛"><svg class="ico"><use href="#i-arena"/></svg></button>
+      <button type="button" class="rail-btn" data-nav="viewLadder" data-tip="1v1 攻擂天梯" aria-label="天梯赛"><svg class="ico"><use href="#i-trophy"/></svg></button>
+      <button type="button" class="rail-btn" data-nav="viewFfaLadder" data-tip="九人异步混战天梯" aria-label="九人混战天梯"><svg class="ico"><use href="#i-grid9"/></svg></button>
+      <button type="button" class="rail-btn" data-nav="viewShowcase" data-tip="战车开源展厅" aria-label="战车开源展厅"><svg class="ico"><use href="#i-palette"/></svg></button>
       <a class="rail-btn" href="/practice" target="_blank" rel="noopener noreferrer" data-tip="练习场（新标签页）" aria-label="练习场"><svg class="ico"><use href="#i-target"/></svg></a>
     </nav>
     <div class="rail-foot">
@@ -63,6 +67,7 @@
       <button type="button" class="btn-doc" data-doc="guide"><svg class="ico"><use href="#i-guide"/></svg>参赛手册</button>
     </nav>
     <div class="topbar-right">
+      <button type="button" id="btnOpenSkinModal" class="btn-xs"><svg class="ico"><use href="#i-palette"/></svg><span id="hdrSkinLabel">坦克换肤</span></button>
       <div id="roomHeaderInfo" class="room-pill hidden">
         <span class="room-code"><span class="chip-label">房间号</span><strong id="hdrRoomCode">------</strong></span>
         <button type="button" id="btnCopyInvite" class="icon-btn" title="复制邀请链接" aria-label="复制邀请链接"><svg class="ico"><use href="#i-copy"/></svg></button>
@@ -281,10 +286,10 @@
                     <span class="portal-body">
             <span class="portal-top">
               <span class="portal-kicker"><svg class="ico"><use href="#i-trophy"/></svg>天梯</span>
-              <span class="badge warn">双赛道榜单</span>
+              <span class="badge warn">三赛道榜单</span>
             </span>
-            <span class="portal-title">天梯赛</span>
-            <span class="portal-desc">一码通行「标准道具榜」与「无道具纯主炮榜」双独立榜单。提交代码先击败守门员 Fable v2 即可入榜攻擂。</span>
+            <span class="portal-title">1v1 攻擂天梯赛</span>
+            <span class="portal-desc">一码通行「标准道具榜」「无道具纯主炮榜」与「战术有限弹仓榜」三独立榜单。击败守门员 Fable v2 即可入榜攻擂，全历史对局支持 60fps 磁带回放。</span>
             <span class="portal-stats">
               <span class="pstat"><b>10 局</b><small>正反换边</small></span>
               <span class="pstat"><b>先胜 6</b><small>提前结束</small></span>
@@ -293,6 +298,17 @@
           </span>
           <span id="portalLadderTop" class="portal-top3 hidden"></span>
         </button>
+      </div>
+      <div class="practice-banner card" style="margin-bottom:12px">
+        <div class="practice-banner-info">
+          <span class="practice-pill"><svg class="ico"><use href="#i-grid9"/></svg>随时单人开打大乱斗 · Elo 近分匹配 + 9 档官方 AI 补位</span>
+          <h3>常驻九人异步混战天梯 &amp; 战车开源展厅</h3>
+          <p class="muted small">无需等人凑房，随时上传单文件 JS 参加 9×9 迷宫 9 人大乱斗（支持道具 / 无道具 / 6 发有限弹仓三榜，逐局轮换席位结算 Elo），并可制作专属 64×64 战车涂装或在展厅分享代码。</p>
+        </div>
+        <div class="practice-banner-actions">
+          <button type="button" id="btnPortalFfa" class="btn-primary btn-sm"><svg class="ico"><use href="#i-grid9"/></svg>进入九人混战天梯</button>
+          <button type="button" id="btnPortalShowcase" class="btn-accent btn-sm"><svg class="ico"><use href="#i-palette"/></svg>战车开源展厅</button>
+        </div>
       </div>
       <div class="practice-banner card">
         <div class="practice-banner-info">
@@ -339,17 +355,22 @@
           </div>
           <div class="mode-pick-block">
             <span class="field-label">武器规则模式（第 1 轮开战前房主仍可在备战室切换）</span>
-            <div id="createWeaponModeSeg" class="seg-mode" role="radiogroup" aria-label="武器规则模式">
-              <button type="button" class="seg-mode-btn active" data-powerups="on" role="radio" aria-checked="true">
+            <div id="createWeaponModeSeg" class="seg-mode seg-mode-3" role="radiogroup" aria-label="武器规则模式">
+              <button type="button" class="seg-mode-btn active" data-powerups="on" data-magazine="off" role="radio" aria-checked="true">
                 <strong>标准道具赛</strong>
-                <small>随机刷新 8 种特殊武器</small>
+                <small>无限主炮 + 道具3秒预告</small>
               </button>
-              <button type="button" class="seg-mode-btn" data-powerups="off" role="radio" aria-checked="false">
+              <button type="button" class="seg-mode-btn" data-powerups="off" data-magazine="off" role="radio" aria-checked="false">
                 <strong>无道具纯主炮赛</strong>
-                <small>禁用全部道具 · 纯弹道博弈</small>
+                <small>禁用全部道具 · 纯几何博弈</small>
+              </button>
+              <button type="button" class="seg-mode-btn" data-powerups="on" data-magazine="on" role="radio" aria-checked="false">
+                <strong>战术有限弹仓赛</strong>
+                <small>6发弹仓 + 空仓2.6s装填 + 扩容</small>
               </button>
             </div>
             <input id="createPowerups" type="checkbox" class="hidden" checked />
+            <input id="createMagazine" type="checkbox" class="hidden" />
           </div>
           <div class="row-2">
             <label class="checkbox-row">
@@ -403,6 +424,7 @@
             <div id="ladderTrackTabs" class="ladder-track-tabs seg-mini" role="tablist" aria-label="天梯赛道切换">
               <button type="button" id="btnLadderTrackStd" class="active" role="tab" aria-selected="true" data-ladder-mode="standard">标准道具榜</button>
               <button type="button" id="btnLadderTrackPure" role="tab" aria-selected="false" data-ladder-mode="pure">无道具纯主炮榜</button>
+              <button type="button" id="btnLadderTrackMag" role="tab" aria-selected="false" data-ladder-mode="magazine">战术有限弹仓榜</button>
             </div>
           </div>
           <div id="ladderRulePills" class="lobby-meta-pills"></div>
@@ -414,7 +436,10 @@
         <div class="card ladder-board-card">
           <div class="section-head">
             <h3 id="ladderBoardTitle">标准道具榜</h3>
-            <button type="button" id="btnLadderRefresh" class="icon-btn" title="刷新榜单" aria-label="刷新榜单"><svg class="ico"><use href="#i-refresh"/></svg></button>
+            <div class="head-inline">
+              <input id="ladderSearchInput" class="input-compact" type="search" maxlength="32" placeholder="搜昵称 / AI 型号..." aria-label="搜索榜单" />
+              <button type="button" id="btnLadderRefresh" class="icon-btn" title="刷新榜单" aria-label="刷新榜单"><svg class="ico"><use href="#i-refresh"/></svg></button>
+            </div>
           </div>
           <div class="table-wrap">
             <table class="score-table ladder-table">
@@ -463,6 +488,220 @@
       </div>
     </section>
 
+    <!-- VIEW 1c: 9-PLAYER ASYNC FFA ELO LADDER -->
+    <section id="viewFfaLadder" class="view hidden">
+      <nav class="crumbs" aria-label="面包屑"><button type="button" class="crumb btn-back-portal">首页</button><svg class="ico"><use href="#i-chev-r"/></svg><span aria-current="page">九人异步混战天梯</span></nav>
+      <div class="ladder-head page-head">
+        <div class="ladder-title-col">
+          <div class="ladder-title-row">
+            <h1 class="page-title ladder-title">九人混战 Elo 天梯</h1>
+            <div id="ffaTrackTabs" class="ladder-track-tabs seg-mini" role="tablist" aria-label="九人混战赛道切换">
+              <button type="button" class="active" data-ffa-mode="ffa-plus">有道具混战</button>
+              <button type="button" data-ffa-mode="ffa-pure">无道具混战</button>
+              <button type="button" data-ffa-mode="ffa-mag">战术弹仓混战</button>
+            </div>
+          </div>
+          <div class="lobby-meta-pills">
+            <span class="meta-pill accent">9×9 迷宫 · 9 车同场</span>
+            <span class="meta-pill">30s 动态缩圈 · 圈外 0.6× 减速</span>
+            <span class="meta-pill">逐局席位轮换 · 多人对比分 Elo</span>
+            <span id="ffaRefereePill" class="meta-pill ok">QuickJS 裁判在线</span>
+          </div>
+        </div>
+        <div class="head-inline">
+          <button type="button" id="btnFfaExhibition" class="btn-accent btn-sm"><svg class="ico"><use href="#i-play"/></svg>AI 表演赛（60fps）</button>
+        </div>
+      </div>
+
+      <div class="ladder-grid">
+        <div class="card ladder-board-card">
+          <div class="section-head">
+            <h3 id="ffaBoardTitle">九人混战 · 有道具积分榜</h3>
+            <div class="head-inline">
+              <input id="ffaSearchInput" class="input-compact" type="search" maxlength="32" placeholder="搜玩家 / 策略 / AI..." />
+              <select id="selFfaFilter" class="select-compact" aria-label="筛选类型">
+                <option value="all">全部席位</option>
+                <option value="human">仅玩家策略</option>
+                <option value="bot">仅官方陪练 AI</option>
+              </select>
+              <button type="button" id="btnFfaRefresh" class="icon-btn" title="刷新榜单"><svg class="ico"><use href="#i-refresh"/></svg></button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="score-table ladder-table">
+              <thead>
+                <tr>
+                  <th>排名</th>
+                  <th>选手 / 涂装</th>
+                  <th>策略名</th>
+                  <th class="col-model">主体 AI 品牌/型号</th>
+                  <th>局数</th>
+                  <th>独胜率</th>
+                  <th>Elo 积分</th>
+                </tr>
+              </thead>
+              <tbody id="ffaTbody"></tbody>
+            </table>
+          </div>
+
+          <div class="section-head" style="margin-top:16px">
+            <h3>最近完成系列赛（保留 7 天 60fps 动作磁带回放）</h3>
+          </div>
+          <div id="ffaHistoryList" class="ffa-history-list"></div>
+        </div>
+
+        <div class="ladder-side">
+          <div class="card">
+            <div class="section-head">
+              <h3>提交策略并匹配 9 人局</h3>
+              <span id="ffaMyBadge" class="badge">初始 1000 分</span>
+            </div>
+            <p class="muted small" style="margin-bottom:10px">与 1v1 天梯共用同一枚 <code>RANK-*</code> 口令身份。系统自动匹配积分最接近的玩家策略，不足席位由 840–1320 分官方 AI 补齐。</p>
+            <div id="ffaAuthWrap">
+              <label>天梯口令（RANK-*，已登录自动免填）
+                <input id="ffaPasscode" type="password" maxlength="40" placeholder="输入天梯口令（首次将自动绑定昵称）" />
+              </label>
+              <label>专属昵称（已注册可留空）
+                <input id="ffaNickname" type="text" maxlength="18" placeholder="首次注册必填 2–18 字符" />
+              </label>
+            </div>
+            <label>策略名称
+              <input id="ffaStrategyName" type="text" maxlength="32" placeholder="例如：九宫格折返猎手 v2" />
+            </label>
+            <div class="row-2">
+              <label>主体 AI 品牌
+                <select id="ffaAiBrand">
+                  <option value="Claude">Claude</option>
+                  <option value="GPT">ChatGPT / GPT</option>
+                  <option value="Gemini">Gemini</option>
+                  <option value="DeepSeek">DeepSeek</option>
+                  <option value="豆包">豆包 Doubao</option>
+                  <option value="Qwen">通义千问 Qwen</option>
+                  <option value="Grok">Grok</option>
+                  <option value="纯手写">纯手写（免填型号）</option>
+                  <option value="其他">其他品牌</option>
+                </select>
+              </label>
+              <label>具体型号
+                <input id="ffaAiModel" type="text" maxlength="28" placeholder="例如：Opus 5.5" />
+              </label>
+            </div>
+            <label>系列赛局数（每局轮换席位，上限变分 ±2×局数）
+              <select id="ffaRounds">
+                <option value="5">5 局快速赛（最多 ±10 分）</option>
+                <option value="9" selected>9 局标准轮换（全席位各 1 次 · 最多 ±18 分）</option>
+                <option value="18">18 局双轮深度赛（最多 ±36 分）</option>
+              </select>
+            </label>
+            <div class="drop-zone" style="margin:10px 0">
+              <label class="drop-zone-inner" for="ffaFileInput">
+                <strong id="ffaFileLabel">点击选择单文件 .js 策略（≤ 256 KB）</strong>
+                <span class="muted small">QuickJS 32MB 隔离沙盒多阶段预检</span>
+              </label>
+              <input id="ffaFileInput" class="sr-file-input" type="file" accept=".js,.mjs,.txt" />
+            </div>
+            <div id="ffaSubmitError" class="form-error hidden"></div>
+            <div class="head-inline" style="gap:8px">
+              <button type="button" id="btnFfaSubmit" class="btn-primary full">提交并匹配开战</button>
+              <button type="button" id="btnFfaReuse" class="btn-accent btn-sm hidden" style="white-space:nowrap">再战一组</button>
+            </div>
+            <div id="ffaJobStatus" class="muted small" style="margin-top:8px"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 1d: COMPLIANT TANK OPEN-SOURCE SHOWCASE -->
+    <section id="viewShowcase" class="view hidden">
+      <nav class="crumbs" aria-label="面包屑"><button type="button" class="crumb btn-back-portal">首页</button><svg class="ico"><use href="#i-chev-r"/></svg><span aria-current="page">战车开源展厅</span></nav>
+      <div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px">
+        <div>
+          <h1 class="page-title">战车开源展厅</h1>
+          <p class="page-sub">天梯参赛代码默认严格保密；认证共创者可在此自愿展示专属战车涂装、算法思路与开源策略代码。</p>
+        </div>
+        <div class="head-inline">
+          <button type="button" id="btnOpenSkinFromShowcase" class="btn-xs"><svg class="ico"><use href="#i-palette"/></svg>制作 64×64 涂装</button>
+          <button type="button" id="btnToggleShowcaseForm" class="btn-primary btn-sm">+ 发布我的战车展卡</button>
+        </div>
+      </div>
+
+      <div id="showcasePublishCard" class="card hidden" style="margin-bottom:14px">
+        <div class="section-head">
+          <h3>发布战车展卡（需验证参赛/天梯口令，保护社区纯净度）</h3>
+          <button type="button" id="btnCloseShowcaseForm" class="btn-xs">收起</button>
+        </div>
+        <div class="row-2">
+          <label>战车/策略标题（2–72 字）
+            <input id="scTitle" type="text" maxlength="72" placeholder="例如：3跳几何预判 + 终圈卡位游侠 v2" />
+          </label>
+          <label>适用赛道
+            <select id="scMode">
+              <option value="standard">1v1 标准道具榜</option>
+              <option value="pure">1v1 无道具纯主炮榜</option>
+              <option value="magazine">1v1 战术有限弹仓榜</option>
+              <option value="ffa-plus">九人混战 · 有道具</option>
+              <option value="ffa-pure">九人混战 · 无道具</option>
+              <option value="ffa-mag">九人混战 · 战术弹仓</option>
+            </select>
+          </label>
+        </div>
+        <div class="row-2">
+          <label>主体 AI 品牌
+            <select id="scAiBrand">
+              <option value="Claude">Claude</option>
+              <option value="GPT">ChatGPT / GPT</option>
+              <option value="Gemini">Gemini</option>
+              <option value="DeepSeek">DeepSeek</option>
+              <option value="豆包">豆包 Doubao</option>
+              <option value="Qwen">通义千问 Qwen</option>
+              <option value="Grok">Grok</option>
+              <option value="纯手写">纯手写</option>
+              <option value="其他">其他</option>
+            </select>
+          </label>
+          <label>具体型号（纯手写可留空）
+            <input id="scAiModel" type="text" maxlength="32" placeholder="例如：Opus 5.5 / 6.2 Astra" />
+          </label>
+        </div>
+        <div id="scPassWrap" class="row-2">
+          <label>认证口令（已登录天梯可免填，否则填 RANK-* 或 TANK-* 口令）
+            <input id="scPasscode" type="password" maxlength="40" placeholder="输入有效口令验证共创者身份" />
+          </label>
+          <label>展示昵称（未登录天梯时使用）
+            <input id="scNickname" type="text" maxlength="16" placeholder="你的共创者署名" />
+          </label>
+        </div>
+        <label>战术设计思路与已知优缺点（必填）
+          <textarea id="scSummary" rows="3" maxlength="2400" placeholder="分享你的避弹算法、弹仓节制逻辑、终圈选位经验或对测胜率..."></textarea>
+        </label>
+        <label>可选：自愿附带公开 .js 源码（不上传则仅展示思路与涂装；上传即公开供其他共创者下载学习）
+          <input id="scCodeFile" type="file" accept=".js,.mjs,.txt" />
+        </label>
+        <div id="scError" class="form-error hidden"></div>
+        <button type="button" id="btnSubmitShowcase" class="btn-primary">确认发布到展厅</button>
+      </div>
+
+      <div class="card">
+        <div class="section-head">
+          <div class="head-inline" style="flex-wrap:wrap;gap:8px">
+            <select id="scFilterMode" class="select-compact">
+              <option value="all">全部赛道</option>
+              <option value="standard">1v1 标准道具</option>
+              <option value="pure">1v1 无道具</option>
+              <option value="magazine">1v1 战术弹仓</option>
+              <option value="ffa-plus">九人混战 · 有道具</option>
+              <option value="ffa-pure">九人混战 · 无道具</option>
+              <option value="ffa-mag">九人混战 · 战术弹仓</option>
+            </select>
+            <input id="scSearchInput" class="input-compact" type="search" maxlength="32" placeholder="搜标题 / 作者 / 模型..." />
+            <label class="checkbox-row" style="margin:0"><input id="scOnlyCode" type="checkbox" /> 仅看附带开源代码</label>
+          </div>
+          <button type="button" id="btnRefreshShowcase" class="icon-btn" title="刷新展厅"><svg class="ico"><use href="#i-refresh"/></svg></button>
+        </div>
+        <div id="showcaseList" class="showcase-grid"></div>
+      </div>
+    </section>
+
     <!-- VIEW 2: LOBBY / ITERATING -->
     <section id="viewLobby" class="view hidden">
       <div class="lobby-banner card">
@@ -482,10 +721,11 @@
             <button id="btnCapPlus" class="btn-xs" title="扩容席位（最多 32 人）">+ 扩容</button>
           </div>
           <label id="hostPowerupControls" class="map-controls hidden" title="仅第 1 轮开战前可切换，切换后将自动取消已准备状态以提醒选手确认代码">
-            <span>武器</span>
+            <span>规则</span>
             <select id="selHostPowerups">
               <option value="on">标准道具赛</option>
               <option value="off">无道具纯主炮</option>
+              <option value="mag">战术有限弹仓</option>
             </select>
           </label>
           <label id="hostMapControls" class="map-controls hidden">
@@ -591,6 +831,7 @@
                   <option value="豆包 Doubao">豆包 Doubao</option>
                   <option value="Qwen">Qwen</option>
                   <option value="Grok">Grok</option>
+                  <option value="纯手写">纯手写（免填版本）</option>
                   <option value="Custom">其他 / 自定义</option>
                 </select>
               </label>
@@ -653,9 +894,12 @@
           <button type="button" id="btnToggleSound" class="btn-xs tgl" title="开关合成音效">音效</button>
           <span class="vsep" aria-hidden="true"></span>
           <div class="seg-mini" role="group" aria-label="播放速度">
+            <button type="button" class="btn-xs speed-btn replay-only-speed hidden" data-speed="0.25">0.25×</button>
+            <button type="button" class="btn-xs speed-btn replay-only-speed hidden" data-speed="0.5">0.5×</button>
             <button type="button" class="btn-xs speed-btn active" data-speed="1">1×</button>
             <button type="button" class="btn-xs speed-btn" data-speed="2">2×</button>
             <button type="button" class="btn-xs speed-btn" data-speed="4">4×</button>
+            <button type="button" class="btn-xs speed-btn replay-only-speed hidden" data-speed="8">8×</button>
           </div>
           <button type="button" id="btnExportReplayVideo" class="btn-accent btn-xs hidden" title="在本地浏览器直接录制 1280×720 带实时排行与音效的视频文件（0 服务器流量）"><svg class="ico"><use href="#i-film"/></svg>导出本局视频</button>
           <button id="btnSkipGame" class="btn-xs danger hidden">跳至本局结算</button>
@@ -668,7 +912,9 @@
           <div id="xrayHudBar" class="xray-hud-bar hidden"></div>
           <canvas id="arenaCanvas" width="900" height="760"></canvas>
           <div id="replayScrubBar" class="replay-scrub-bar hidden">
-            <button type="button" id="btnReplayPlayPause" class="btn-xs">暂停</button>
+            <button type="button" id="btnReplayPlayPause" class="btn-xs" title="空格键切换播放/暂停">暂停</button>
+            <button type="button" id="btnReplayPrevFrame" class="btn-xs" title="后退 1 帧 (← 左方向键)">⏮ -1帧</button>
+            <button type="button" id="btnReplayNextFrame" class="btn-xs" title="前进 1 帧 (→ 右方向键)">+1帧 ⏭</button>
             <input id="replayScrubber" type="range" min="0" max="100" value="0" aria-label="回放进度" />
             <span id="replayTimeInfo" class="muted small num">0.0s / 0.0s</span>
           </div>
@@ -761,7 +1007,7 @@
 
     <footer id="portalAttributionFooter" class="attribution-footer">
       <span>Original Project: LLM Tank Arena</span> ·
-      <span>Original Author &amp; UI Redesign: ch126</span> ·
+      <span>Original Author: ch126</span> ·
       <span>Douyin: 20989472016</span> ·
       <a href="https://github.com/ch126/llm-tank-arena" target="_blank" rel="noopener noreferrer">Source: https://github.com/ch126/llm-tank-arena</a> ·
       <span>GPL-3.0 (Section 7(b))</span> ·
@@ -841,6 +1087,7 @@
               <option value="豆包 Doubao">豆包 Doubao</option>
               <option value="Qwen">Qwen</option>
               <option value="Grok">Grok</option>
+              <option value="纯手写">纯手写（免填版本）</option>
               <option value="Custom">其他 / 自定义</option>
             </select>
           </label>
@@ -866,8 +1113,61 @@
     </div>
   </div>
 
+  <!-- DIY 64x64 TANK SKIN EDITOR MODAL -->
+  <div id="skinModal" class="modal hidden">
+    <div class="modal-backdrop" data-close="skinModal"></div>
+    <div class="modal-card card" style="max-width:560px">
+      <div class="modal-head">
+        <h3>64×64 战车 DIY 涂装工作台</h3>
+        <button type="button" class="btn-xs" data-close="skinModal">关闭</button>
+      </div>
+      <p class="muted small" style="margin-bottom:10px">车头朝右，系统自动保护 <strong>32.5% 固定遮罩区</strong>（两条车尾席位色灯带 + 前端炮口武器通道），且至少需 216 格不透明像素（防隐身作弊皮）。已登录天梯身份将自动同步至全榜单与回放。</p>
+      <div class="skin-editor-layout">
+        <div class="skin-canvas-box">
+          <canvas id="skinEditCanvas" width="192" height="192" class="skin-preview-main"></canvas>
+          <div id="skinSeatPreviews" class="skin-seat-strip"></div>
+        </div>
+        <div class="skin-controls-box">
+          <div class="head-inline" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">
+            <button type="button" class="btn-xs skin-preset-btn" data-preset="red-flash">预设：红闪雷霆</button>
+            <button type="button" class="btn-xs skin-preset-btn" data-preset="neon-manta">预设：霓虹蝠鲼</button>
+            <button type="button" class="btn-xs skin-preset-btn" data-preset="gold-cyber">预设：黑金装甲</button>
+          </div>
+          <label class="btn-accent btn-xs" style="display:inline-flex;cursor:pointer;margin-bottom:8px">
+            导入本地图片 (PNG/JPG/WebP ≤4MB)
+            <input id="skinFileInput" type="file" accept="image/png,image/jpeg,image/webp" class="sr-file-input" />
+          </label>
+          <label>缩放 (<span id="skinZoomVal">1.00×</span>)
+            <input id="skinZoom" type="range" min="0.3" max="3.0" step="0.05" value="1" />
+          </label>
+          <label>旋转 (<span id="skinRotVal">0°</span>)
+            <input id="skinRot" type="range" min="-180" max="180" step="5" value="0" />
+          </label>
+          <div class="row-2">
+            <label>水平偏移
+              <input id="skinOffX" type="range" min="-32" max="32" step="1" value="0" />
+            </label>
+            <label>垂直偏移
+              <input id="skinOffY" type="range" min="-32" max="32" step="1" value="0" />
+            </label>
+          </div>
+          <div id="skinPixelStat" class="muted small" style="margin:6px 0">有效像素：-- / 864（最低 216）</div>
+        </div>
+      </div>
+      <div id="skinError" class="form-error hidden"></div>
+      <div class="modal-foot" style="margin-top:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <div class="head-inline" style="gap:6px">
+          <button type="button" id="btnDownloadSkinTpl" class="btn-xs">下载 64×64 模板</button>
+          <button type="button" id="btnResetSkin" class="btn-xs danger">恢复默认涂装</button>
+        </div>
+        <button type="button" id="btnSaveSkin" class="btn-primary btn-sm">保存并应用涂装</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+  <script src="skin_spec.js"></script>
   <script src="arena_canvas.js"></script>
   <script src="replay_exporter.js"></script>
   <script src="app.js"></script>

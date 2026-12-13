@@ -12,6 +12,7 @@
     WallBreaker:   { label: '破墙钻头', short: '拆墙',   color: '#c9c9cd' },
     DeathRay:      { label: '死亡射线', short: '死光',   color: '#d07be8' },
     Laser:         { label: '激光瞄准', short: '激光',   color: '#e5534b' },
+    ExtendedMag:   { label: '扩容弹夹', short: '扩容',   color: '#a3e635' },
   };
 
   function getWeaponMeta() {
@@ -64,6 +65,10 @@
       keys: t[8] || 0,
       speed: t[9] || 0,
       minPx: t[10] ?? 99,
+      ammo: t[11] ?? 6,
+      capacity: t[12] ?? 6,
+      reloadPct: t[13] ?? 100,
+      shield: t[14] || 0,
     }));
     const powerups = (raw[5] || []).map(p => [p[0], p[1], weapons[p[2]] || 'Default', p[3] || 0]);
     const obj = {
@@ -77,6 +82,8 @@
       rays: raw[7] || [],
       debris: raw[8] || [],
       wbLines: raw[9] || [],
+      zone: raw[10] || null,
+      powerupPreview: raw[11] || null,
     };
     if (cacheArr) cacheArr[idx] = obj;
     return obj;
@@ -106,6 +113,10 @@
         keys: t1.keys,
         speed: t1.speed,
         minPx: Number(((t0.minPx ?? 99) + ((t1.minPx ?? 99) - (t0.minPx ?? 99)) * alpha).toFixed(1)),
+        ammo: t1.ammo ?? 6,
+        capacity: t1.capacity ?? 6,
+        reloadPct: t1.reloadPct ?? 100,
+        shield: t1.shield || 0,
       };
     });
 
@@ -141,6 +152,8 @@
       rays: src.rays,
       debris: src.debris,
       wbLines: src.wbLines || [],
+      zone: src.zone || null,
+      powerupPreview: src.powerupPreview || null,
     };
     if (includeVels && b0.length && b0.length === b1.length) {
       const dt = Math.max(1 / 120, (f1.t - f0.t) || (1 / (fallbackFps || 30)));
@@ -659,10 +672,10 @@
 
       const winRow = (pack.standings || []).find(s => s.won);
       const winPlayer = (header.players || []).find(p => p.seatId === winRow?.seatId);
-      const endBannerText = header.timedOut
+      const endBannerText = header.inProgress ? '' : header.timedOut
         ? `第 ${header.gameNo} 局到达时限（平局）`
         : winPlayer
-          ? `${header.overtime ? '加时决胜者' : `第 ${header.gameNo} 局胜者`}：${winPlayer.tankName}（+${winRow.score} 分）`
+          ? `${header.overtime ? '加时决胜者' : `第 ${header.gameNo} 局胜者`}：${winPlayer.tankName}${winRow.score != null ? `（+${winRow.score} 分）` : ''}`
           : `第 ${header.gameNo} 局同归于尽平局`;
 
       const prevXRay = window.ArenaRenderer?.getXRay?.() || false;
@@ -692,9 +705,9 @@
         while (sfxCursor < sfxList.length && sfxList[sfxCursor][0] <= interp.t) {
           const ev = sfxList[sfxCursor++];
           window.ArenaAudio?.play(ev[1], { captureOnly: true });
-          if (ev[1] === 'boom') {
+          if (ev[1] === 'boom' && Number.isFinite(ev[2])) {
             window.ArenaRenderer?.spawnBurst(ev[2], ev[3], seatColorCss(header, ev[4]), true);
-          } else if (ev[1] === 'pickup') {
+          } else if (ev[1] === 'pickup' && Number.isFinite(ev[2])) {
             window.ArenaRenderer?.spawnBurst(ev[2], ev[3], '#4aa8d8', false);
           }
         }

@@ -7,26 +7,31 @@
 ```text
 arena-app/
 ├── server/
-│   ├── index.js           # HTTP + WS 服务器（/practice 强缓存路由、index.html no-store、房间与天梯全接口）
-│   ├── room_manager.js    # 房间状态机、2–32 人校验与过期房 GC、持久 1↔2 Worker 滚动预推演池与 introPack
-│   ├── ladder_manager.js  # 1v1 阶梯天梯管理器（Fable v2 守门、向上攻擂、7×7 5 组换边 10 局、仅存最近一次 15fps 回放）
-│   ├── sim_engine.js      # 隔离物理引擎封装、自适应/房主选图、45s 骤死加时赛、危险度/擦弹/预死切片采样
-│   ├── sim_worker.js      # Worker Thread 执行单元（运行 preflight 与 runGame）
-│   ├── ai_sandbox.js      # Node vm 上下文隔离、静态安全扫描、DONT_CONTEXTIFY 加速、40 次超时熔断与继承
-│   ├── scoring.js         # 积分规则计算（存活/击杀/排名/自杀）、跨轮累计总榜 Δ 与诊断报告生成
-│   └── passcode_store.js  # 一次性建房（TANK-*）与天梯（RANK-*）分域口令存储及热更新校验
+│   ├── index.js              # HTTP + WS 服务器（/practice 强缓存路由、房间/1v1天梯/九人混战Elo/开源展厅/换肤全接口）
+│   ├── room_manager.js       # 房间状态机、三模式（标准道具/无道具纯主炮/战术有限弹仓）、2–32 人校验与滚动预推演池
+│   ├── ladder_manager.js     # 1v1 三赛道阶梯天梯（标准/无道具/有限弹仓、向上攻擂、7 天 Action Tape 60fps 守擂回放归档）
+│   ├── ffa_ladder_manager.js # 常驻九人 9×9 异步混战 Elo 天梯（三赛道、9 档官方 AI 陪练补位、逐局轮座、成对对比 Elo）
+│   ├── community_store.js    # 64×64 DIY 坦克皮肤零依赖 PNG 存储 & 持口令认证发布的战车开源展厅
+│   ├── sim_engine.js         # 隔离物理引擎封装、可选有限弹仓、平滑动态缩圈 obs.zone、3s 道具落点预告、Action Tape 60fps 录像重建
+│   ├── sim_worker.js         # Worker Thread 执行单元（运行 QuickJS+V8 preflight 与 runGame，含 resourceLimits）
+│   ├── qjs_bridge.js         # QuickJS WASM (0.32.0) 硬隔离沙盒（32 MiB 堆内存 + 256 KiB 栈 + 多阶段高压帧预检）
+│   ├── ai_sandbox.js         # 双层安全沙盒（QuickJS WASM 硬隔离预检 + Node vm DONT_CONTEXTIFY 稳态推演与 40 次超时熔断）
+│   ├── scoring.js            # 积分规则计算（存活/击杀/排名/自杀）、跨轮累计总榜 Δ 与诊断报告生成
+│   └── passcode_store.js     # 一次性建房（TANK-*）与天梯（RANK-*）分域口令存储及热更新校验
 ├── public/
-│   ├── index.html         # 首页双入口（多人混战赛/天梯赛）、天梯榜单/挑战弹窗、三分栏大厅、加载舞台与页脚署名
-│   ├── styles.css         # 黑金赛博 HUD 样式体系与 ≤768px / ≤520px 手机端自适应排版
-│   ├── arena_canvas.js    # 离屏静态迷宫缓存、60fps 插值、10 色高亮精灵、无遮挡 X-Ray 数据计算、加时赛红金渲染
-│   ├── replay_exporter.js # 零服务器流量独立 .html 回放页打包器 & 1280×720 .mp4/.webm 浏览器端录屏器
-│   └── app.js             # WS 同步、introPack 秒开、IndexedDB 天梯回放缓存、加载舞台与全端兼容 JS
-├── docs/                  # 赛程规则、代码规范、引导手册、提示词模板及整理后的 Word 手册 (.docx)
-├── offline/               # 单文件免联网离线练习与本地自检页面 (.html)
-├── scripts/               # 离线包构建脚本、Word 手册生成脚本、分域口令命令行工具（passcode_ctl.js）
+│   ├── index.html            # 多模式入口（多人房间/1v1三榜天梯/九人混战Elo/开源展厅）、64×64 换肤工坊与页脚署名
+│   ├── styles.css            # 深色对战平台样式体系与 ≤768px / ≤520px 手机端自适应排版
+│   ├── skin_spec.js          # 前后端共用的 64×64 坦克皮肤遮罩规范（强制保留 32.5% 席位色窗与炮口通道，防隐身皮）
+│   ├── arena_canvas.js       # 离屏静态迷宫缓存、60fps 插值、DIY 皮肤/头顶分格弹药条/动态缩圈/3s 道具预告环/护盾渲染
+│   ├── replay_exporter.js    # 零服务器流量独立 .html 回放页打包器 & 1280×720 .mp4/.webm 浏览器端含音效录屏器
+│   └── app.js                # WS 同步、Action Tape 60fps 历史回放、单帧步进（-1/+1帧）、点击高亮追踪与 IndexedDB 缓存
+├── docs/                     # 赛程规则、代码规范、引导手册、提示词模板及整理后的 Word 手册 (.docx)
+├── offline/                  # 单文件免联网离线练习、逐局录像与含音效视频导出页面 (.html)
+├── scripts/                  # 离线包构建脚本、Word 手册生成脚本、命令行批量换边测试器（practice_cli.js）、口令工具（passcode_ctl.js）
 └── test/
-    ├── e2e_arena_test.js    # 多人混战 8 套完整自动化测试（预检、加时赛、熔断、4 轮 HTTP+WS、离线包、导出器）
-    └── ladder_smoke_test.js # 天梯全链路测试（口令分域防窜用、守门员关卡、排名反超、第 1 名自我更新）
+    ├── e2e_arena_test.js     # 多人混战 8 套完整自动化测试（预检、加时赛、熔断、4 轮 HTTP+WS、离线包、导出器）
+    ├── ladder_smoke_test.js  # 天梯全链路测试（口令分域防窜用、守门员关卡、排名反超、第 1 名自我更新）
+    └── merge_features_test.js# QuickJS 硬隔离、有限弹仓、Action Tape 60fps 重建、九人 Elo、皮肤反作弊与开源展厅回归测试
 ```
 
 ## 关键设计指标
@@ -45,6 +50,8 @@ arena-app/
 npm install
 npm start                # 默认监听 http://localhost:3100
 node test/e2e_arena_test.js
+node test/ladder_smoke_test.js
+node test/merge_features_test.js
 ```
 
 生产环境 HTTPS / Nginx 反代 / Docker / 口令鉴权说明请参见 [DEPLOY.md](DEPLOY.md)。

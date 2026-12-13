@@ -2,6 +2,11 @@
 
 const vm = require('vm');
 const crypto = require('crypto');
+const {
+  QJS_MEMORY_LIMIT_BYTES,
+  QJS_MAX_STACK_BYTES,
+  createQuickJSSandboxedAI,
+} = require('./qjs_bridge');
 
 const HAS_DONT_CONTEXTIFY = Boolean(vm.constants && vm.constants.DONT_CONTEXTIFY);
 const MAX_CODE_BYTES = 512 * 1024;
@@ -65,7 +70,10 @@ const BOOTSTRAP_SCRIPT = new vm.Script(`(function (seed, slotId, runnerKey) {
     runInit() {
       __state = {};
       if (__spec && typeof __spec.init === 'function') {
-        __spec.init({ id: __initInfo.id, mode: __initInfo.mode, round: __initInfo.round, state: __state });
+        const res = __spec.init({ id: __initInfo.id, mode: __initInfo.mode, round: __initInfo.round, state: __state });
+        if (res && typeof res.then === 'function') {
+          throw new Error('init 必须为同步函数，禁止返回 Promise / async');
+        }
       }
     },
     runAct() {
@@ -80,7 +88,10 @@ const BOOTSTRAP_SCRIPT = new vm.Script(`(function (seed, slotId, runnerKey) {
         o.walls = __staticObs.walls;
       }
       const r = __spec.act(o, __state);
-      if (!r || typeof r !== 'object') return 0;
+      if (r && typeof r.then === 'function') {
+        throw new Error('act 必须为同步函数，禁止返回 Promise / async');
+      }
+      if (!r || typeof r !== 'object' || Array.isArray(r)) return 0;
       return (r.up ? 1 : 0) | (r.down ? 2 : 0) | (r.left ? 4 : 0) | (r.right ? 8 : 0) | (r.fire ? 16 : 0);
     },
   });
@@ -149,6 +160,9 @@ function staticSafetyScan(code) {
   if (typeof code !== 'string' || !code.trim()) {
     return { ok: false, error: '代码为空，请上传有效 .js 文件。' };
   }
+  if (code.includes('\u0000')) {
+    return { ok: false, error: '代码包含非法空字符 (NUL)，请上传纯 UTF-8 文本 .js 文件。' };
+  }
   const bytes = Buffer.byteLength(code, 'utf8');
   if (bytes > MAX_CODE_BYTES) {
     return { ok: false, error: `代码体积 ${(bytes / 1024).toFixed(1)} KB 超出上限（最大 512 KB）。` };
@@ -192,6 +206,9 @@ function buildDynamicObsPayload(obs) {
     round: obs.round,
     mode: obs.mode,
     powerupsOn: obs.powerupsOn,
+    magazineOn: Boolean(obs.magazineOn),
+    zone: obs.zone || null,
+    powerupPreview: obs.powerupPreview || null,
     tanks: obs.tanks,
     self: selfTank,
     enemies,
@@ -208,6 +225,23 @@ function createSandboxedAI(code, slotId, seed = 1001, opts = {}) {
   if (!scan.ok) {
     throw new Error(scan.error);
   }
+  const wrappedCode = transformModuleSyntax(code);
+  if (opts && opts.backend === 'quickjs') {
+    const qjsAi = createQuickJSSandboxedAI(wrappedCode, slotId, seed, opts);
+    return {
+      slotId,
+      sandboxEngine: qjsAi.sandboxEngine,
+      adapterType: qjsAi.adapterType,
+      codeBytes: scan.bytes,
+      codeLines: scan.lines,
+      metrics: qjsAi.metrics,
+      get logs() { return qjsAi.logs; },
+      thinkEvery: qjsAi.thinkEvery,
+      init(info) { return qjsAi.init(info); },
+      act(obs) { return qjsAi.act(obs, buildDynamicObsPayload); },
+      dispose() { qjsAi.dispose(); },
+    };
+  }
 
   const contextOptions = {
     name: `tank_ai_slot_${slotId}`,
@@ -220,7 +254,6 @@ function createSandboxedAI(code, slotId, seed = 1001, opts = {}) {
   const runnerKey = `__ARENA_${crypto.randomBytes(8).toString('hex')}__`;
   const bridge = BOOTSTRAP_SCRIPT.runInContext(context, { timeout: LOAD_TIMEOUT_MS })(seed, slotId, runnerKey);
 
-  const wrappedCode = transformModuleSyntax(code);
   const script = new vm.Script(wrappedCode, { filename: `player_slot_${slotId}.js` });
   script.runInContext(context, { timeout: LOAD_TIMEOUT_MS });
 
@@ -341,6 +374,7 @@ function createSandboxedAI(code, slotId, seed = 1001, opts = {}) {
         fire: Boolean(mask & 16),
       };
     },
+    dispose() {},
   };
 }
 
@@ -409,9 +443,18 @@ function getStaticTestMaze(bx = 198.4593505859375, by = 31.57548522949219, tile 
   return built;
 }
 
-function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.57548522949219, tile = 72, powerupsOn = true) {
+function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.57548522949219, tile = 72, powerupsOn = true, magazineOn = false) {
   const st = getStaticTestMaze(bx, by, tile);
-  const t = frameIdx / 60;
+  const cx = (st.board.x0 + st.board.x1) / 2;
+  const cy = (st.board.y0 + st.board.y1) / 2;
+  const isStage2 = frameIdx >= 30 && frameIdx < 90;
+  const hasHeavyEntities = Boolean(powerupsOn && frameIdx >= 40 && frameIdx < 52);
+  const isStage3 = frameIdx >= 90;
+  const simTime = isStage3
+    ? 95.0 + (frameIdx - 90) / 60
+    : isStage2
+      ? 43.0 + (frameIdx - 30) / 60
+      : frameIdx / 60;
   const meX = bx + tile * 3;
   const meY = by + tile * 3;
   const bStep = frameIdx % 90;
@@ -420,15 +463,66 @@ function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.575
     { x: bx + tile * 2 + bStep * (140 / 60), y: by + tile * 5, vx: 140, vy: 135, r: 3.5, kind: 'med', owner: 2, age: Number((bStep / 60).toFixed(2)) },
     { x: bx + tile * 7, y: by + tile * 2 + bStep * (194.9 / 60), vx: 0, vy: 194.9, r: 3.5, kind: 'med', owner: 1, age: Number((bStep / 60).toFixed(2)) },
     { x: bx + tile * 5, y: by + tile * 6 - bStep * (120 / 60), vx: -153, vy: -120, r: 3.5, kind: 'med', owner: 2, age: Number((bStep / 60).toFixed(2)) },
-    { x: bx + tile * 4 + (frameIdx % 60) * 1.8, y: by + tile * 4, vx: 110, vy: -160, r: 3.5, kind: 'med', owner: 2, age: 0.4 },
-    { x: bx + tile * 6, y: by + tile * 7 - (frameIdx % 45) * 2.1, vx: -135, vy: 140, r: 3.5, kind: 'med', owner: 1, age: 0.9 },
+    { x: bx + tile * 4 + (frameIdx % 60) * 1.8, y: by + tile * 4, vx: 110, vy: -160, r: powerupsOn && isStage2 ? 2.0 : 3.5, kind: powerupsOn && isStage2 ? 'small' : 'med', owner: 2, age: 0.4 },
+    { x: bx + tile * 6, y: by + tile * 7 - (frameIdx % 45) * 2.1, vx: -135, vy: 140, r: powerupsOn && isStage2 ? 5.0 : 3.5, kind: powerupsOn && isStage2 ? 'large' : 'med', owner: 1, age: 0.9 },
   ];
+
+  const finalZone = { x: Number((cx + tile * 0.5).toFixed(1)), y: Number((cy - tile * 0.5).toFixed(1)), radius: 108 };
+  const zone = isStage3
+    ? {
+        x: finalZone.x,
+        y: finalZone.y,
+        radius: 108,
+        phase: 'final',
+        next: null,
+        startTime: 35,
+        endTime: 55,
+        finalRadius: 108,
+        shrinkRate: 17.58,
+        outsideScale: 0.6,
+      }
+    : isStage2
+      ? {
+          x: Number((cx + tile * 0.2).toFixed(1)),
+          y: Number((cy - tile * 0.2).toFixed(1)),
+          radius: 318.9,
+          phase: 'shrinking',
+          next: finalZone,
+          startTime: 35,
+          endTime: 55,
+          finalRadius: 108,
+          shrinkRate: 17.58,
+          outsideScale: 0.6,
+        }
+      : {
+          x: Number(cx.toFixed(1)),
+          y: Number(cy.toFixed(1)),
+          radius: 459.6,
+          phase: 'waiting',
+          next: null,
+          startTime: 35,
+          endTime: 55,
+          finalRadius: 108,
+          shrinkRate: 17.58,
+          outsideScale: 0.6,
+        };
+
+  const selfOutside = Math.hypot(meX - zone.x, meY - zone.y) > zone.radius;
+  const selfScale = selfOutside ? 0.6 : 1;
+  const selfAmmo = magazineOn ? (isStage3 ? 0 : isStage2 ? 3 : 6) : 6;
+  const selfCap = magazineOn && isStage2 && powerupsOn ? 8 : 6;
+  const selfReloading = Boolean(magazineOn && isStage3);
+  const selfCanFire = magazineOn ? !selfReloading && (frameIdx % 6 === 0) : true;
+
   return {
     me: 1,
-    time: Number(t.toFixed(2)),
+    time: Number(simTime.toFixed(1)),
     round: 1,
     mode: 2,
     powerupsOn: Boolean(powerupsOn),
+    magazineOn: Boolean(magazineOn),
+    zone,
+    powerupPreview: powerupsOn && isStage2 ? { x: bx + tile * 4.5, y: by + tile * 4.5, spawnIn: 1.4 } : null,
     board: st.board,
     cols: st.cols,
     rows: st.rows,
@@ -437,20 +531,121 @@ function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.575
     maze: st.maze,
     walls: st.walls,
     tanks: [
-      { id: 1, name: 'PreflightSelf', me: true, alive: true, x: meX, y: meY, angle: (frameIdx * 2) % 360, speed: 60, weapon: 'Default', canFire: true, steeringMissile: false },
-      { id: 2, name: 'DummyTarget', me: false, alive: true, x: bx + tile * 7, y: by + tile * 7, angle: 180, speed: 0, weapon: 'Default', canFire: true, steeringMissile: false },
+      {
+        id: 1,
+        name: 'PreflightSelf',
+        me: true,
+        alive: true,
+        x: meX,
+        y: meY,
+        angle: (frameIdx * 2) % 360,
+        speed: 60,
+        speedScale: selfScale,
+        weapon: powerupsOn && isStage2 && frameIdx % 25 === 0 ? 'GatlingGun' : 'Default',
+        canFire: selfCanFire,
+        ammo: selfAmmo,
+        capacity: selfCap,
+        reloading: selfReloading,
+        reloadTime: selfReloading ? 1.2 : 0,
+        reloadProgress: selfReloading ? 0.54 : 1,
+        cooldown: selfCanFire ? 0 : 0.1,
+        shieldTime: 0,
+        steeringMissile: false,
+      },
+      {
+        id: 2,
+        name: 'DummyTarget',
+        me: false,
+        alive: true,
+        x: bx + tile * 7,
+        y: by + tile * 7,
+        angle: 180,
+        speed: 0,
+        speedScale: 1,
+        weapon: 'Default',
+        canFire: true,
+        ammo: 6,
+        capacity: 6,
+        reloading: false,
+        reloadTime: 0,
+        reloadProgress: 1,
+        cooldown: 0,
+        shieldTime: 0,
+        steeringMissile: false,
+      },
     ],
     bullets,
-    missiles: [],
-    mines: [],
-    powerups: [],
-    deathRays: 0,
+    missiles: hasHeavyEntities
+      ? [{ x: bx + tile * 5.5, y: by + tile * 3.5, angle: 135, speed: 155, kind: 'homing', owner: 2, homing: true, target: 1 }]
+      : [],
+    mines: hasHeavyEntities
+      ? [{ x: bx + tile * 4.5, y: by + tile * 2.5, owner: 2, armed: true }]
+      : [],
+    powerups: hasHeavyEntities
+      ? [
+          { x: bx + tile * 5.5, y: by + tile * 5.5, weapon: 'FragBomb' },
+          { x: bx + tile * 2.5, y: by + tile * 6.5, weapon: 'GatlingGun' },
+        ]
+      : [],
+    deathRays: hasHeavyEntities ? 1 : 0,
   };
 }
 
 function runPreflight(code, opts = {}) {
   const powerupsOn = opts?.powerupsOn !== false;
+  const magazineOn = Boolean(opts?.magazineOn);
   const hash = crypto.createHash('sha256').update(String(code || '')).digest('hex').slice(0, 12);
+
+  // Phase 1: QuickJS WASM Hard-Isolation Multi-Stage Audit (32 MiB heap, 256 KiB stack, 0 host globals)
+  let qjsPeakMemoryKb = 0;
+  let qjsAvgMs = 0;
+  {
+    const scan = staticSafetyScan(code);
+    if (!scan.ok) {
+      return { ok: false, codeHash: hash, error: scan.error, warnings: [] };
+    }
+    let qjsAi;
+    try {
+      qjsAi = createSandboxedAI(code, 1, 9001, { backend: 'quickjs' });
+    } catch (err) {
+      return {
+        ok: false,
+        codeHash: hash,
+        error: err.message || String(err),
+        warnings: [],
+      };
+    }
+    try {
+      qjsAi.init({ id: 1, mode: 2, round: 1 });
+      if (qjsAi.metrics.errors > 0) {
+        return {
+          ok: false,
+          codeHash: hash,
+          error: `QuickJS 沙盒初始化异常：${qjsAi.metrics.lastError}`,
+          warnings: [],
+        };
+      }
+      // 16 high-pressure multi-stage frames: opening + t=43s shrinking/entities + t=95s final/reload
+      const sampleFrames = [0, 1, 2, 3, 4, 30, 35, 40, 43, 46, 50, 55, 90, 95, 100, 110];
+      for (const fIdx of sampleFrames) {
+        qjsAi.act(buildRealisticTestMazeObs(fIdx, undefined, undefined, undefined, powerupsOn, magazineOn));
+        if (qjsAi.metrics.errors > 0 || qjsAi.metrics.timeouts > 0) {
+          return {
+            ok: false,
+            codeHash: hash,
+            error: `QuickJS 隔离沙盒预检未通过（32 MiB 内存 / 256 KiB 栈）：${qjsAi.metrics.lastError}`,
+            warnings: [],
+          };
+        }
+      }
+      qjsPeakMemoryKb = Math.round((qjsAi.metrics.peakMemoryBytes || 0) / 1024);
+      qjsAvgMs = qjsAi.metrics.ticks ? Number((qjsAi.metrics.totalMs / qjsAi.metrics.ticks).toFixed(3)) : 0;
+    } finally {
+      qjsAi.dispose();
+    }
+  }
+
+  // Phase 2: V8 120-Frame Real-Maze Throughput & Liveness Gate
   let ai;
   try {
     ai = createSandboxedAI(code, 1, 9001);
@@ -466,7 +661,7 @@ function runPreflight(code, opts = {}) {
   ai.init({ id: 1, mode: 2, round: 1 });
   let moved = 0, turned = 0, fired = 0;
   for (let f = 0; f < 120; f++) {
-    const out = ai.act(buildRealisticTestMazeObs(f, undefined, undefined, undefined, powerupsOn));
+    const out = ai.act(buildRealisticTestMazeObs(f, undefined, undefined, undefined, powerupsOn, magazineOn));
     if (out.up || out.down) moved++;
     if (out.left || out.right) turned++;
     if (out.fire) fired++;
@@ -497,11 +692,14 @@ function runPreflight(code, opts = {}) {
   return {
     ok,
     codeHash: hash,
+    sandboxEngine: 'quickjs-wasm+v8',
     adapterType: ai.adapterType,
     codeBytes: ai.codeBytes,
     codeLines: ai.codeLines,
     avgMs,
     maxMs,
+    qjsAvgMs,
+    qjsPeakMemoryKb,
     timeouts: ai.metrics.timeouts,
     errors: ai.metrics.errors,
     error,
@@ -532,6 +730,8 @@ function computeLineDiff(prevCode, nextCode) {
 
 module.exports = {
   PREFLIGHT_AVG_LIMIT_MS,
+  QJS_MEMORY_LIMIT_BYTES,
+  QJS_MAX_STACK_BYTES,
   staticSafetyScan,
   createSandboxedAI,
   runPreflight,

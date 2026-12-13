@@ -30,7 +30,15 @@
     lastFrame: null,
     lastPanelAt: 0,
     lastStripSig: '',
+    // replay recording (one rec per round of the current match; exported as video from the results card)
+    histRef: null,
+    recs: [],
+    rec: null,
+    exporting: false,
+    panelOpen: false,
   };
+  const REC_FPS = 30;
+  window.__practiceView = view;   // read-only handle for debugging / tests
 
   // ── same danger metric as server/sim_engine.js computeDangerIndex ──
   function pointToTankDist(px, py, tank) {
@@ -146,6 +154,63 @@
     };
   }
 
+  // ── replay recording: uniform 30 fps frames in the same pack format replay_exporter.js consumes ──
+  function finishRec(rec, R) {
+    if (!rec || rec.done) return;
+    rec.done = true;
+    rec.winner = (R && R.winner) || 0;
+    rec.header.durationSec = Math.max(0.5, (rec.frames.length - 1) / REC_FPS);
+  }
+  function startRec(prevR) {
+    if (G.history !== view.histRef) { view.histRef = G.history; view.recs = []; }   // new match → drop old recordings
+    finishRec(view.rec, prevR);
+    const rec = { roundNo: G.roundNo || 1, header: { ...view.header }, frames: [], events: [], sfx: [], wallSnapshots: [], nextT: 0, wallVer: -1, done: false, winner: 0 };
+    view.rec = rec;
+    view.recs.push(rec);
+  }
+  function recordFrame(R, frame) {
+    const rec = view.rec;
+    if (!rec || rec.done) return;
+    if (frame.wallVer !== rec.wallVer) {
+      rec.wallVer = frame.wallVer;
+      rec.wallSnapshots.push({ t: R.time, walls: frame.activeWalls });
+    }
+    if (G.paused) return;
+    const { activeWalls, wallVer, ...slim } = frame;
+    for (let guard = 0; R.time >= rec.nextT && guard < 8; guard++) {
+      rec.frames.push({ ...slim, t: rec.nextT });
+      rec.nextT = rec.frames.length / REC_FPS;
+    }
+  }
+  // sound effects come from game.js play() (hooked at build time); boom bursts get their position from the matching kill
+  window.__practiceSfx = name => {
+    const rec = view.rec, R = TT.R;
+    if (!rec || rec.done || !R || G.paused || G.screen !== 'play') return;
+    rec.sfx.push([R.time, name === 'point' ? 'point' : name]);
+  };
+  function resolveSfx(rec) {
+    return rec.sfx.map(([t, name]) => {
+      if (name !== 'boom') return [t, name, 0, 0, 0];
+      const k = rec.events.find(e => Math.abs(e.t - t) < 0.12);
+      const fr = rec.frames[Math.min(rec.frames.length - 1, Math.max(0, Math.round(t * REC_FPS)))];
+      const tk = k && fr && fr.tanks.find(x => x.seatId === k.victim);
+      return tk ? [t, name, tk.x, tk.y, k.victim] : [t, name, null, null, 0];
+    });
+  }
+  function recPack(rec) {
+    const header = { ...rec.header, durationSec: Math.max(0.5, (rec.frames.length - 1) / REC_FPS) };
+    if (!rec.done) header.inProgress = true;
+    return {
+      header,
+      fps: REC_FPS,
+      frames: rec.frames,
+      events: rec.events,
+      sfx: resolveSfx(rec),
+      wallSnapshots: rec.wallSnapshots,
+      standings: rec.done && rec.winner ? [{ seatId: rec.winner, won: true }] : [],
+    };
+  }
+
   // ── DOM panels ──
   const seatCss = id => (view.header ? RENDERER.seatColorCss(view.header, id) : '#9a9a9e');
   const fmtTime = t => {
@@ -253,8 +318,83 @@
       </tr>`).join('');
     const hist = G.history || [];
     $('psResultsSub').textContent = `共 ${hist.length} 局 · 平局 ${hist.filter(g => !g.winner).length} 局`;
+    const sel = $('psReplaySel');
+    const recs = view.recs.filter(r => r.frames.length > 5);
+    sel.innerHTML = recs.map(r => {
+      const w = r.winner ? G.names[r.winner] : '平局';
+      return `<option value="${view.recs.indexOf(r)}">第 ${r.roundNo} 局 · 迷宫 #${r.header.seed} · ${esc(w)} · ${r.header.durationSec.toFixed(0)}s</option>`;
+    }).join('');
+    if (recs.length) sel.value = String(view.recs.indexOf(recs[recs.length - 1]));
+    $('psReplayRow').classList.toggle('hidden', !recs.length);
+    $('psReplayMsg').textContent = '';
     box.classList.remove('hidden');
   }
+
+  // ── save replay as video (re-renders the recorded frames through replay_exporter.js, with sound) ──
+  let exportJob = null;
+  const setMsg = t => { $('psReplayMsg').textContent = t; $('psReplayPanelMsg').textContent = t; };
+  function setBusy(b) {
+    for (const el of document.querySelectorAll('.ps-rec-btn, #btnRematch, #btnBackSetup, #psReplaySel, #btnCloseReplayPanel')) el.disabled = b;
+    $('btnSaveReplay').textContent = b ? '取消导出' : '保存回放视频';
+    $('btnCancelExport').classList.toggle('hidden', !b);
+  }
+  function exportRec(rec) {
+    if (exportJob || !rec) return;
+    const EX = window.ArenaReplayExporter;
+    if (!EX || !EX.exportGameVideo) { setMsg('没有可导出的回放'); return; }
+    const savedResultsAt = G.resultsAt;
+    view.exporting = true;
+    G.resultsAt = G.time + 1e9;   // block the Enter-to-rematch shortcut while exporting
+    setBusy(true);
+    let job;
+    try {
+      job = EX.exportGameVideo(recPack(rec), {
+        onProgress: p => setMsg(`导出中 ${p.pct}%（需实时播放 ${Math.ceil(p.totalSec)} 秒，请勿切换标签页）`),
+      });
+    } catch (err) { job = { promise: Promise.reject(err), cancel() {} }; }
+    exportJob = job;
+    job.promise.then(r => setMsg(`已保存 ${r.filename}（${(r.bytes / 1048576).toFixed(1)} MB）`))
+      .catch(err => setMsg(String((err && err.message) || err)))
+      .finally(() => {
+        exportJob = null;
+        view.exporting = false;
+        G.resultsAt = savedResultsAt;
+        setBusy(false);
+        if (view.header) RENDERER.resetEffects(view.header);
+      });
+  }
+  $('btnSaveReplay').addEventListener('click', () => {
+    if (exportJob) { exportJob.cancel(); return; }
+    exportRec(view.recs[+$('psReplaySel').value]);
+  });
+  $('btnCancelExport').addEventListener('click', () => { if (exportJob) exportJob.cancel(); });
+
+  // top-bar panel: export any recorded round (including the one in progress) while the match is on
+  function openReplayPanel() {
+    const recs = view.recs.filter(r => r.frames.length > 5);
+    view.panelOpen = true;
+    view.prevPaused = G.paused;
+    if (G.screen === 'play') G.paused = true;   // keep the match still while the panel is open
+    $('psReplayList').innerHTML = recs.length ? recs.slice().reverse().map(r => {
+      const w = r.done ? (r.winner ? G.names[r.winner] : '平局') : '进行中';
+      const dur = ((r.frames.length - 1) / REC_FPS).toFixed(0);
+      return `<div class="ps-rec-row"><span>第 ${r.roundNo} 局 · 迷宫 #${r.header.seed} · ${esc(w)} · ${dur}s</span><button type="button" class="btn-xs ps-rec-btn" data-rec="${view.recs.indexOf(r)}">导出视频</button></div>`;
+    }).join('') : '<div class="muted small">还没有可导出的回放，先开一场比赛。</div>';
+    setMsg('');
+    $('psReplayPanel').classList.remove('hidden');
+  }
+  function closeReplayPanel() {
+    if (exportJob) return;
+    view.panelOpen = false;
+    if (G.screen === 'play') G.paused = !!view.prevPaused;
+    $('psReplayPanel').classList.add('hidden');
+  }
+  $('btnReplayMenu').addEventListener('click', openReplayPanel);
+  $('btnCloseReplayPanel').addEventListener('click', closeReplayPanel);
+  $('psReplayList').addEventListener('click', e => {
+    const b = e.target.closest('[data-rec]');
+    if (b) exportRec(view.recs[+b.dataset.rec]);
+  });
 
   // ── main loop ──
   function tick(now) {
@@ -265,28 +405,33 @@
     if (playing) {
       const sig = `${TT.COLS}x${TT.ROWS}:${R.tanks.length}`;
       if (view.roundRef !== R || view.layoutSig !== sig) {
+        const prevR = view.roundRef;
         view.roundRef = R;
         view.layoutSig = sig;
         view.wallsLen = -1;
         view.feedSeen = (R.feed || []).length;
         view.header = buildHeader(R);
         RENDERER.resetEffects(view.header);
+        startRec(prevR);
       }
       const frame = buildFrame(R);
+      recordFrame(R, frame);
       // kill bursts, same effect as the live match
       const feed = R.feed || [];
       while (view.feedSeen < feed.length) {
         const e = feed[view.feedSeen++];
         const v = R.tanks[e.victim - 1];
         if (v) RENDERER.spawnBurst(v.x, v.y, seatCss(e.victim), true);
+        if (view.rec && !view.rec.done) view.rec.events.push({ ...e, type: 'kill' });
       }
+      if (G.screen === 'results') finishRec(view.rec, R);
       const dt = view.lastT ? Math.min(0.05, (now - view.lastT) / 1000) : 1 / 60;
-      RENDERER.render(canvas, view.header, frame, G.paused ? 0.001 : dt);
+      if (!view.exporting) RENDERER.render(canvas, view.header, frame, G.paused ? 0.001 : dt);   // export shares the renderer's effect state
       view.lastFrame = frame;
       renderStrip(R);
       if (now - view.lastPanelAt > 90) { view.lastPanelAt = now; renderPanels(R); }
       renderBanner(R);
-      $('psPause').classList.toggle('hidden', !(G.paused && G.screen === 'play' && !window.__OFFLINE_MODAL_OPEN__));
+      $('psPause').classList.toggle('hidden', !(G.paused && G.screen === 'play' && !window.__OFFLINE_MODAL_OPEN__ && !view.panelOpen));
     }
     renderResults();
     $('btnXRayToggle').classList.toggle('active', RENDERER.getXRay());

@@ -31,6 +31,9 @@
     loadingRosterSig: '',
     localPackCache: new Map(),    // `${roundNo}:${gameNo}` -> packed_v1 JSON cached from live playback
     localSummaryCache: new Map(), // `${roundNo}:${gameNo}` -> game_end summary
+    replayReturnView: '',         // 'viewLadder' | 'viewFfaLadder' | ''
+    activeSeriesGames: null,      // [{ gameNo, pack }] for multi-game replay switching
+    savedSkinUrl: (() => { try { return localStorage.getItem('arena_skin_url') || ''; } catch (_) { return ''; } })(),
   };
 
   const player = {
@@ -134,7 +137,7 @@
   }
 
   let portalMotion = null;   // set up near the end of the file (portal map clock)
-  const VIEW_IDS = ['viewPortal', 'viewEntry', 'viewLadder', 'viewLobby', 'viewMatch', 'viewResults'];
+  const VIEW_IDS = ['viewPortal', 'viewEntry', 'viewLadder', 'viewFfaLadder', 'viewShowcase', 'viewLobby', 'viewMatch', 'viewResults'];
   const prefersReducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function finishLeavingView(el) {
@@ -174,7 +177,9 @@
     }
     $('portalAttributionFooter')?.classList.toggle('hidden', name !== 'viewPortal');
     if (portalMotion) portalMotion.sync();
-    const navKey = name === 'viewLadder' || state.ladderReplay ? 'viewLadder'
+    const navKey = (name === 'viewLadder' || state.ladderReplay) ? 'viewLadder'
+      : (name === 'viewFfaLadder' || state.replayReturnView === 'viewFfaLadder') ? 'viewFfaLadder'
+      : name === 'viewShowcase' ? 'viewShowcase'
       : (name === 'viewPortal' ? 'viewPortal' : 'viewEntry');
     document.querySelectorAll('.rail-btn[data-nav]').forEach(b => {
       const on = b.dataset.nav === navKey;
@@ -422,7 +427,8 @@
     }
     const metaEl = $('loadingMetaLine');
     if (metaEl) {
-      const pwrTag = room?.config?.powerupsOn !== false ? ' · 标准道具赛' : ' · 无道具纯主炮';
+      const magOn = Boolean(room?.config?.magazineOn);
+      const pwrTag = magOn ? ' · 战术有限弹仓赛(6发)' : (room?.config?.powerupsOn !== false ? ' · 标准道具赛' : ' · 无道具纯主炮');
       const otTag = room?.config?.overtimeOn !== false ? ` · 平局缩圈加时 ${room?.config?.overtimeMaxSec || 45}s` : '';
       metaEl.textContent = `地形 ${effBoard.cols}×${effBoard.rows} · ${occupied.length} 名选手同台推演${pwrTag}${otTag}`;
     }
@@ -696,12 +702,15 @@
     const metaPills = $('lobbyMetaPills');
     if (metaPills) {
       const pwrOn = room.config.powerupsOn !== false;
+      const magOn = Boolean(room.config.magazineOn);
       const pills = [
         `<span class="meta-pill accent">${room.gamesPerRound} 局/轮</span>`,
-        pwrOn
-          ? `<span class="meta-pill">标准道具赛</span>`
-          : `<span class="meta-pill pure">无道具 · 纯主炮</span>`,
-        `<span class="meta-pill">常规 ${room.config.maxGameSec}s</span>`,
+        magOn
+          ? `<span class="meta-pill warn">战术有限弹仓（6发 + 2.6s空仓装填）</span>`
+          : pwrOn
+            ? `<span class="meta-pill">标准道具赛（含3s落点预告）</span>`
+            : `<span class="meta-pill pure">无道具 · 纯主炮</span>`,
+        `<span class="meta-pill">常规 ${room.config.maxGameSec}s + 动态缩圈</span>`,
         `<span class="meta-pill">地形 ${effBoard.cols}×${effBoard.rows}</span>`,
       ];
       if (room.config.overtimeOn !== false) {
@@ -738,7 +747,9 @@
     if (room.isHost) {
       $('hostCapacityControls').classList.remove('hidden');
       $('hostPowerupControls')?.classList.toggle('hidden', !isLobby);
-      if ($('selHostPowerups')) $('selHostPowerups').value = room.config.powerupsOn !== false ? 'on' : 'off';
+      if ($('selHostPowerups')) {
+        $('selHostPowerups').value = room.config.magazineOn ? 'mag' : (room.config.powerupsOn !== false ? 'on' : 'off');
+      }
       $('hostMapControls')?.classList.remove('hidden');
       if ($('selHostMapSize')) $('selHostMapSize').value = room.config.mapSize || 'auto';
       $('btnStartRound').classList.remove('hidden');
@@ -901,15 +912,19 @@
     const h = state.liveHeader || state.room?.liveHeader;
     if (!h) return;
     const isPure = isHeaderPureMode(h);
-    const pureSuffix = isPure ? ' · 无道具纯主炮' : '';
-    $('matchStageBadge').textContent = state.ladderReplay
-      ? `天梯${isPure ? '（无道具）' : ''}回放 · 第 ${h.gameNo}/${h.totalGames || 10} 局${h.swapped ? '（换边）' : ''}`
+    const isMag = Boolean(h.magazineOn);
+    const modeSuffix = isMag ? ' · 战术有限弹仓' : (isPure ? ' · 无道具纯主炮' : '');
+    $('matchStageBadge').textContent = state.replayReturnView === 'viewFfaLadder'
+      ? `九人混战${isMag ? '(弹仓)' : isPure ? '(无道具)' : ''} 60fps回放 · 第 ${h.gameNo}/${h.totalGames || 9} 局`
+      : state.ladderReplay
+      ? `天梯${isMag ? '（弹仓）' : isPure ? '（无道具）' : ''}回放 · 第 ${h.gameNo}/${h.totalGames || 10} 局${h.swapped ? '（换边）' : ''}`
       : state.replayMode
       ? `本地录像回放 R${h.roundNo} · G${h.gameNo}`
       : `第 ${h.roundNo}/${state.room?.maxRounds || 4} 轮 · 第 ${h.gameNo}/${h.totalGames} 局`;
-    $('matchSeed').textContent = `Seed #${h.seed} · ${h.cols}×${h.rows}${pureSuffix}`;
+    $('matchSeed').textContent = `Seed #${h.seed} · ${h.cols}×${h.rows}${modeSuffix}`;
 
     const isHost = !!state.room?.isHost;
+    document.querySelectorAll('.replay-only-speed').forEach(b => b.classList.toggle('hidden', !state.replayMode));
     document.querySelectorAll('.speed-btn').forEach(b => {
       b.disabled = !isHost && !state.replayMode;
       b.classList.toggle('active', Number(b.dataset.speed) === (state.replayMode ? player.speed : (state.room?.playbackSpeed || 1)));
@@ -919,7 +934,13 @@
     $('replayScrubBar')?.classList.toggle('hidden', !state.replayMode);
     const exitBtn = $('btnExitReplay');
     exitBtn.classList.toggle('hidden', !state.replayMode);
-    exitBtn.textContent = state.ladderReplay ? '返回天梯' : state.room?.phase === 'FINISHED' ? '返回结算总榜' : '返回迭代大厅';
+    exitBtn.textContent = state.replayReturnView === 'viewFfaLadder'
+      ? '返回九人混战榜'
+      : state.ladderReplay
+        ? '返回天梯'
+        : state.room?.phase === 'FINISHED'
+          ? '返回结算总榜'
+          : '返回迭代大厅';
   }
 
   function seatRgbCss(header, seatId) {
@@ -1153,6 +1174,16 @@
       track.appendChild(fill);
 
       div.append(row, actRow, track);
+      div.title = '点击在沙盘中高亮追踪该战车';
+      div.onclick = () => {
+        const activeId = window.ArenaRenderer?.setHighlightSeat?.(p.seatId) || 0;
+        for (const [sid, nObj] of player.telNodes.entries()) {
+          nObj.div.classList.toggle('is-highlighted', sid === activeId);
+        }
+        if (state.liveHeader && state.liveFrame) {
+          window.renderArenaCanvas($('arenaCanvas'), state.liveHeader, state.liveFrame, 0);
+        }
+      };
       list.appendChild(div);
       player.telNodes.set(p.seatId, {
         div,
@@ -1293,8 +1324,11 @@
 
       if (alive) {
         const danger = t ? Math.round(t.danger) : 0;
+        const magTxt = h.magazineOn && t
+          ? ((t.ammo === 0 && (t.reloadPct ?? 100) < 100) ? ` · 装填${t.reloadPct}%` : ` · 弹${t.ammo ?? 6}/${t.capacity ?? 6}`)
+          : '';
         const minPxTxt = t && t.minPx != null && t.minPx < 90 ? ` · 距${t.minPx}px` : '';
-        const lTxt = `${entry.kills} 杀 · 危${danger}%${minPxTxt}`;
+        const lTxt = `${entry.kills} 杀 · 危${danger}%${magTxt}${minPxTxt}`;
         if (node.lastLeftHtml !== lTxt) {
           node.lastLeftHtml = lTxt;
           node.leftInfo.textContent = lTxt;
@@ -1363,6 +1397,10 @@
       keys: t[8] || 0,
       speed: t[9] || 0,
       minPx: t[10] ?? 99,
+      ammo: t[11] ?? 6,
+      capacity: t[12] ?? 6,
+      reloadPct: t[13] ?? 100,
+      shield: t[14] || 0,
     }));
     const powerups = (raw[5] || []).map(p => [p[0], p[1], weapons[p[2]] || 'Default', p[3] || 0]);
     const obj = {
@@ -1376,6 +1414,8 @@
       rays: raw[7] || [],
       debris: raw[8] || [],
       wbLines: raw[9] || [],
+      zone: raw[10] || null,
+      powerupPreview: raw[11] || null,
     };
     player.unpacked[idx] = obj;
     return obj;
@@ -1433,6 +1473,10 @@
         keys: t1.keys,
         speed: t1.speed,
         minPx: Number((t0.minPx + (t1.minPx - t0.minPx) * alpha).toFixed(1)),
+        ammo: t1.ammo ?? 6,
+        capacity: t1.capacity ?? 6,
+        reloadPct: t1.reloadPct ?? 100,
+        shield: t1.shield || 0,
       };
     });
 
@@ -1466,6 +1510,8 @@
       rays: src.rays,
       debris: src.debris,
       wbLines: src.wbLines || [],
+      zone: src.zone || null,
+      powerupPreview: src.powerupPreview || null,
     };
   }
 
@@ -1542,7 +1588,7 @@
     }
     const dur = player.pack.header?.durationSec || (getUnpackedFrame(total)?.t ?? 0);
     const info = $('replayTimeInfo');
-    if (info) info.textContent = `${Number(frameT || 0).toFixed(1)}s / ${Number(dur || 0).toFixed(1)}s`;
+    if (info) info.textContent = `${Number(frameT || 0).toFixed(2)}s / ${Number(dur || 0).toFixed(1)}s · 帧 ${idx + 1}/${total + 1}`;
   }
 
   function startRafLoop() {
@@ -2414,25 +2460,31 @@
   $('joinRole').onchange = syncJoinShareVisibility;
   syncJoinShareVisibility();
 
-  function setCreatePowerupsMode(powerupsOn) {
+  function setCreatePowerupsMode(powerupsOn, magazineOn = false) {
     const chk = $('createPowerups');
+    const magChk = $('createMagazine');
     if (chk) chk.checked = Boolean(powerupsOn);
+    if (magChk) magChk.checked = Boolean(magazineOn);
     document.querySelectorAll('#createWeaponModeSeg .seg-mode-btn').forEach(btn => {
-      const active = (btn.dataset.powerups === 'on') === Boolean(powerupsOn);
+      const btnPwr = btn.dataset.powerups === 'on';
+      const btnMag = btn.dataset.magazine === 'on';
+      const active = btnPwr === Boolean(powerupsOn) && btnMag === Boolean(magazineOn);
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-checked', active ? 'true' : 'false');
     });
     const otLbl = $('lblCreateOvertime');
     if (otLbl) {
-      otLbl.textContent = powerupsOn
-        ? '开启平局高爆缩圈加时赛（120s 未分胜负缩圈 45s 决胜）'
-        : '开启平局纯主炮缩圈加时赛（120s 未分胜负缩圈 45s 决胜）';
+      otLbl.textContent = magazineOn
+        ? '开启平局有限弹仓缩圈加时赛（120s 未分胜负缩圈 45s 决胜）'
+        : powerupsOn
+          ? '开启平局高爆缩圈加时赛（120s 未分胜负缩圈 45s 决胜）'
+          : '开启平局纯主炮缩圈加时赛（120s 未分胜负缩圈 45s 决胜）';
     }
   }
   document.querySelectorAll('#createWeaponModeSeg .seg-mode-btn').forEach(btn => {
-    btn.onclick = () => setCreatePowerupsMode(btn.dataset.powerups === 'on');
+    btn.onclick = () => setCreatePowerupsMode(btn.dataset.powerups === 'on', btn.dataset.magazine === 'on');
   });
-  setCreatePowerupsMode($('createPowerups') ? $('createPowerups').checked : true);
+  setCreatePowerupsMode($('createPowerups') ? $('createPowerups').checked : true, $('createMagazine') ? $('createMagazine').checked : false);
 
   function setFormError(id, msg) {
     const el = $(id);
@@ -2466,9 +2518,11 @@
           initialSeats: seats,
           iterationMinutes: Number($('createIterMin').value),
           powerupsOn: $('createPowerups').checked,
+          magazineOn: $('createMagazine') ? $('createMagazine').checked : false,
           progressiveScoring: $('createProgressive').checked,
           overtimeOn: $('createOvertime') ? $('createOvertime').checked : true,
           shareSourceAfterMatch: $('createShareSource').checked,
+          skinUrl: state.savedSkinUrl || null,
         }),
       });
       state.code = data.code;
@@ -2502,6 +2556,7 @@
           nickname: $('joinNickname').value,
           role,
           shareSourceAfterMatch: role === 'player' ? $('joinShareSource').checked : false,
+          skinUrl: state.savedSkinUrl || null,
         }),
       });
       state.code = data.code;
@@ -2586,15 +2641,17 @@
   };
   if ($('selHostPowerups')) {
     $('selHostPowerups').onchange = async () => {
-      const wantOn = $('selHostPowerups').value === 'on';
+      const val = $('selHostPowerups').value;
+      const wantOn = val !== 'off';
+      const wantMag = val === 'mag';
       try {
         await api(`/api/rooms/${state.code}/powerups`, {
           method: 'POST',
-          body: JSON.stringify({ token: state.token, powerupsOn: wantOn }),
+          body: JSON.stringify({ token: state.token, powerupsOn: wantOn, magazineOn: wantMag }),
         });
       } catch (err) {
         if ($('selHostPowerups') && state.room?.config) {
-          $('selHostPowerups').value = state.room.config.powerupsOn !== false ? 'on' : 'off';
+          $('selHostPowerups').value = state.room.config.magazineOn ? 'mag' : (state.room.config.powerupsOn !== false ? 'on' : 'off');
         }
         toast(err.message, true);
       }
@@ -2630,15 +2687,17 @@
   function syncModelInputs(selEl, verEl, verWrapEl, customWrapEl) {
     if (!selEl) return;
     const isCustom = selEl.value === 'Custom';
-    verWrapEl?.classList.toggle('hidden', isCustom);
+    const isHandwritten = selEl.value === '纯手写';
+    verWrapEl?.classList.toggle('hidden', isCustom || isHandwritten);
     customWrapEl?.classList.toggle('hidden', !isCustom);
-    if (!isCustom && verEl) {
+    if (!isCustom && !isHandwritten && verEl) {
       verEl.placeholder = MODEL_VERSION_HINTS[selEl.value] || '例如：6.2sol';
     }
   }
 
   function readFullBaseModel(selEl, verEl, customEl, required = true) {
     const brand = selEl ? selEl.value : 'Custom';
+    if (brand === '纯手写') return '纯手写';
     if (brand === 'Custom') {
       const val = (customEl?.value || '').trim();
       if (required && !val) {
@@ -2698,6 +2757,7 @@
     return {
       tankName: $('inpTankName').value.trim(),
       ...(bm ? { baseModel: bm } : {}),
+      ...(state.savedSkinUrl ? { skinUrl: state.savedSkinUrl } : {}),
       iterationNote: $('inpIterNote').value.trim(),
     };
   }
@@ -2928,6 +2988,39 @@
     }
   };
 
+  function stepReplayByFrames(delta) {
+    if (!state.replayMode || !player.pack || !player.pack.frames.length) return;
+    const maxIdx = Math.max(0, player.pack.frames.length - 1);
+    let baseIdx = Math.round(player.anchorFrame || 0);
+    if (!player.paused && player.active) {
+      const elapsedSec = Math.max(0, (performance.now() - player.anchorMs) / 1000);
+      baseIdx = Math.min(maxIdx, Math.floor(player.anchorFrame + elapsedSec * player.fps * player.speed));
+    }
+    player.paused = true;
+    stopPlayerLoop();
+    if ($('btnReplayPlayPause')) $('btnReplayPlayPause').textContent = '继续';
+    seekReplayToFrame(Math.max(0, Math.min(maxIdx, baseIdx + delta)));
+  }
+
+  if ($('btnReplayPrevFrame')) $('btnReplayPrevFrame').onclick = () => stepReplayByFrames(-1);
+  if ($('btnReplayNextFrame')) $('btnReplayNextFrame').onclick = () => stepReplayByFrames(1);
+
+  window.addEventListener('keydown', e => {
+    if (!state.replayMode || $('viewMatch').classList.contains('hidden')) return;
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      stepReplayByFrames(-1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      stepReplayByFrames(1);
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      $('btnReplayPlayPause')?.click();
+    }
+  });
+
   $('replayScrubber').oninput = e => {
     if (!state.replayMode || !player.pack) return;
     player.paused = true;
@@ -2973,8 +3066,14 @@
     stopPlayerLoop();
     state.replayMode = false;
     clearInterval(state.replayTimer);
+    if (state.replayReturnView === 'viewFfaLadder') {
+      state.replayReturnView = '';
+      showView('viewFfaLadder');
+      return;
+    }
     if (state.ladderReplay) {
       state.ladderReplay = false;
+      state.replayReturnView = '';
       showView('viewLadder');
       return;
     }
@@ -3151,7 +3250,9 @@
   };
 
   function ladderTrackName(mode = ladder.mode) {
-    return mode === 'pure' ? '无道具纯主炮榜' : '标准道具榜';
+    if (mode === 'pure') return '无道具纯主炮榜';
+    if (mode === 'magazine') return '战术有限弹仓榜';
+    return '标准道具榜';
   }
 
   function ladderSaveToken(tok) {
@@ -3196,25 +3297,32 @@
     } catch (_) {}
   }
 
+  function normalizeClientLadderMode(raw) {
+    if (raw === 'pure') return 'pure';
+    if (raw === 'magazine') return 'magazine';
+    return 'standard';
+  }
+
   function syncLadderTrackTabUI() {
     const sum = ladder.data?.tracksSummary || ladder.portalSummary || null;
     document.querySelectorAll('#ladderTrackTabs [data-ladder-mode]').forEach(btn => {
-      const m = btn.dataset.ladderMode === 'pure' ? 'pure' : 'standard';
+      const m = normalizeClientLadderMode(btn.dataset.ladderMode);
       const active = m === ladder.mode;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
-      const label = m === 'pure' ? '无道具纯主炮榜' : '标准道具榜';
+      const label = ladderTrackName(m);
       const cnt = sum && sum[m] && typeof sum[m].rankedCount === 'number' ? sum[m].rankedCount : null;
       btn.innerHTML = cnt != null ? `${label}<span class="track-cnt">${cnt}</span>` : label;
     });
     if ($('ladderBoardTitle')) $('ladderBoardTitle').textContent = ladderTrackName(ladder.mode);
     if ($('ladderRecordTitle')) {
-      $('ladderRecordTitle').textContent = `最近一次挑战记录（${ladder.mode === 'pure' ? '无道具榜' : '道具榜'}）`;
+      const sTag = ladder.mode === 'pure' ? '无道具榜' : ladder.mode === 'magazine' ? '弹仓榜' : '道具榜';
+      $('ladderRecordTitle').textContent = `最近一次挑战记录（${sTag}）`;
     }
   }
 
   function setLadderMode(nextMode) {
-    const norm = nextMode === 'pure' ? 'pure' : 'standard';
+    const norm = normalizeClientLadderMode(nextMode);
     const changed = ladder.mode !== norm;
     ladder.mode = norm;
     ladder.portalMode = norm;
@@ -3227,7 +3335,7 @@
   }
 
   function openLadderView(initialMode = null) {
-    if (initialMode === 'pure' || initialMode === 'standard') {
+    if (initialMode === 'pure' || initialMode === 'standard' || initialMode === 'magazine') {
       if (ladder.mode !== initialMode) {
         ladder.mode = initialMode;
         ladder.expandedDefIds.clear();
@@ -3268,17 +3376,21 @@
     const d = ladder.data;
     if (!d) return;
     syncLadderTrackTabUI();
-    const isPure = (d.mode || ladder.mode) === 'pure';
+    const curMode = d.mode || ladder.mode;
+    const isPure = curMode === 'pure';
+    const isMag = curMode === 'magazine';
     const rules = d.rules || {};
     $('ladderRulePills').innerHTML = [
       `<span class="meta-pill accent">1v1 单挑</span>`,
-      isPure
-        ? `<span class="meta-pill pure">无道具 · 纯主炮硬核弹道</span>`
-        : `<span class="meta-pill">随机道具开启</span>`,
+      isMag
+        ? `<span class="meta-pill warn">6发有限弹仓 · 空仓2.6s装填</span>`
+        : isPure
+          ? `<span class="meta-pill pure">无道具 · 纯主炮硬核弹道</span>`
+          : `<span class="meta-pill">随机道具 + 3秒落点预告</span>`,
       `<span class="meta-pill">${rules.pairsCount || 5} 组地图 × 正反换边 = ${rules.maxGames || 10} 局</span>`,
       `<span class="meta-pill">先胜 ${rules.earlyStopWins || 6} 局提前结束</span>`,
-      `<span class="meta-pill">地形 ${String(rules.mapSize || '7x7').replace('x', '×')}</span>`,
-      `<span class="meta-pill ot">击败守门员 Fable v2 方可入本榜</span>`,
+      `<span class="meta-pill">地形 ${String(rules.mapSize || '7x7').replace('x', '×')} + 动态缩圈</span>`,
+      `<span class="meta-pill ok">QuickJS 32MB 沙盒在线</span>`,
     ].join('');
 
     const me = d.me;
@@ -3321,6 +3433,9 @@
       const when = date && Number.isFinite(date.getTime()) ? defenseTimeFormat.format(date).replace('/', '-') : '';
       const rank = item.rankBefore != null && item.rankAfter != null && item.rankBefore !== item.rankAfter
         ? `<span>名次 #${item.rankBefore} → #${item.rankAfter}</span>` : '';
+      const replayBtn = item.challengeId
+        ? `<button type="button" class="btn-xs" data-hist-replay="${escapeHtml(item.challengeId)}" title="通过 Action Tape 确定性重建 60fps 逐帧回放">60fps 回放</button>`
+        : '';
       return `<li>
         <div class="ladder-def-opponent">
           ${item.defended ? '<span class="def-badge win">守擂胜</span>' : '<span class="def-badge lose">守擂败</span>'}
@@ -3329,6 +3444,7 @@
         <div class="ladder-def-meta">
           <span>比分 <strong>${item.defenderWins} : ${item.challengerWins}</strong>${item.draws ? `（平 ${item.draws}）` : ''}</span>
           ${rank}${when ? `<time datetime="${date.toISOString()}">${when}</time>` : ''}
+          ${replayBtn}
         </div>
       </li>`;
     }).join('')}</ul>`;
@@ -3347,10 +3463,11 @@
       <span>${wins}胜 ${losses}败 <span aria-hidden="true">${expanded ? '▴' : '▾'}</span></span>
       ${latest ? `<span class="def-latest">最近 vs ${escapeHtml(latest.challengerNickname)} · ${latest.defended ? '胜' : '败'}</span>` : ''}
     </button>` : '<span class="muted small">暂无被挑战</span>';
+    const skinIcon = entry.skinUrl ? `<img class="skin-thumb" src="${escapeHtml(entry.skinUrl)}" alt="" />` : '';
     return `<tr class="${rowClass}">
       <td>${rank}</td>
       <td>
-        <span class="ladder-nick">${nickname}</span>
+        <span class="ladder-nick">${skinIcon}${nickname}</span>
         <div class="ladder-mobile-sub"><span class="badge model">${model}</span>${toggle}</div>
       </td>
       <td class="col-model">${model}</td>
@@ -3369,7 +3486,9 @@
     const me = d.me;
     const rows = [];
     const myRank = me?.ranked ? me.rank : null;
+    const q = ($('ladderSearchInput')?.value || '').trim().toLowerCase();
     for (const s of d.standings || []) {
+      if (q && !`${s.nickname} ${s.baseModel}`.toLowerCase().includes(q)) continue;
       const isMe = me && s.playerId === me.playerId;
       let btn = '';
       if (isMe) {
@@ -3401,9 +3520,36 @@
     $('ladderTbody').innerHTML = rows.join('');
   }
 
+  async function playHistoricalLadderChallenge(challengeId) {
+    try {
+      toast('正在从 Action Tape 重建 60fps 满帧回放...');
+      const bundle = await api(`/api/ladder/replay/${encodeURIComponent(challengeId)}`);
+      if (!bundle?.games?.length) throw new Error('该场历史录像为空');
+      bundle.games.forEach(g => state.localPackCache.set(`LH:${g.gameNo}`, g.pack));
+      state.replayReturnView = 'viewLadder';
+      startReplay('LH', 1);
+      state.ladderReplay = true;
+      renderMatchHeader();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  if ($('ladderSearchInput')) $('ladderSearchInput').oninput = () => { if (ladder.data) renderLadderStandings(); };
+  if ($('ladderMyDefenseBody')) {
+    $('ladderMyDefenseBody').onclick = ev => {
+      const b = ev.target.closest('button[data-hist-replay]');
+      if (b) playHistoricalLadderChallenge(b.dataset.histReplay);
+    };
+  }
+
   $('ladderTbody').onclick = event => {
     const button = event.target.closest('button');
     if (!button) return;
+    if (button.dataset.histReplay) {
+      playHistoricalLadderChallenge(button.dataset.histReplay);
+      return;
+    }
     if (button.dataset.target) {
       onLadderChallengeClick(button.dataset.target);
       return;
@@ -3480,9 +3626,11 @@
     if (trackTag) {
       trackTag.classList.toggle('hidden', isAuthOnly);
       trackTag.classList.toggle('pure', isPure);
-      trackTag.textContent = isPure
-        ? '当前挑战赛道：无道具纯主炮榜 · 全场禁用道具（纯几何弹道对决）'
-        : '当前挑战赛道：标准道具榜 · 随机刷新 8 种特殊武器';
+      trackTag.textContent = ladder.mode === 'magazine'
+        ? '当前挑战赛道：战术有限弹仓榜 · 6 发弹仓 + 空仓 2.6s 整仓装填 + 扩容弹夹'
+        : isPure
+          ? '当前挑战赛道：无道具纯主炮榜 · 全场禁用道具（纯几何弹道对决）'
+          : '当前挑战赛道：标准道具榜 · 随机刷新特殊武器（含 3 秒落点预告）';
     }
 
     if (isAuthOnly) {
@@ -4007,9 +4155,543 @@
     b.onclick = () => {
       if (state.code) { toast('你正在房间中，请先点右上角「退出房间」再切换赛制', true); return; }
       if (b.dataset.nav === 'viewLadder') openLadderView();
+      else if (b.dataset.nav === 'viewFfaLadder') openFfaLadderView();
+      else if (b.dataset.nav === 'viewShowcase') openShowcaseView();
       else showView(b.dataset.nav);
     };
   });
+  if ($('btnPortalFfa')) $('btnPortalFfa').onclick = () => openFfaLadderView();
+  if ($('btnPortalShowcase')) $('btnPortalShowcase').onclick = () => openShowcaseView();
+
+  // ══════════════════════════ 九人异步混战 Elo 天梯 ══════════════════════════
+  const ffa = {
+    mode: 'ffa-plus',
+    data: null,
+    fileCode: '',
+    pollingJobId: '',
+    pollTimer: null,
+  };
+  const FFA_TITLES = {
+    'ffa-plus': '九人混战 · 有道具积分榜',
+    'ffa-pure': '九人混战 · 无道具纯主炮榜',
+    'ffa-mag': '九人混战 · 战术有限弹仓榜',
+  };
+
+  function openFfaLadderView(mode = null) {
+    if (mode && FFA_TITLES[mode]) ffa.mode = mode;
+    document.querySelectorAll('#ffaTrackTabs [data-ffa-mode]').forEach(b => {
+      b.classList.toggle('active', b.dataset.ffaMode === ffa.mode);
+    });
+    if ($('ffaBoardTitle')) $('ffaBoardTitle').textContent = FFA_TITLES[ffa.mode] || FFA_TITLES['ffa-plus'];
+    showView('viewFfaLadder');
+    loadFfaLadder();
+  }
+
+  async function loadFfaLadder() {
+    try {
+      const qsP = new URLSearchParams({ mode: ffa.mode });
+      if (ladder.authToken) qsP.set('token', ladder.authToken);
+      const d = await api(`/api/ffa-ladder?${qsP.toString()}`);
+      ffa.data = d;
+      renderFfaLadder();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  function renderFfaLadder() {
+    const d = ffa.data;
+    if (!d) return;
+    if ($('ffaBoardTitle')) $('ffaBoardTitle').textContent = FFA_TITLES[d.mode] || FFA_TITLES['ffa-plus'];
+    if ($('ffaAuthWrap')) $('ffaAuthWrap').classList.toggle('hidden', Boolean(d.me));
+    if ($('ffaMyBadge')) {
+      $('ffaMyBadge').textContent = d.me
+        ? `${d.me.nickname} · ${d.me.rating} 分${d.me.rank ? ` (#${d.me.rank})` : ''}`
+        : '初始 1000 分';
+    }
+    if ($('btnFfaReuse')) $('btnFfaReuse').classList.toggle('hidden', !(d.me && d.me.hasCode));
+
+    const q = ($('ffaSearchInput')?.value || '').trim().toLowerCase();
+    const filterKind = $('selFfaFilter')?.value || 'all';
+    const rows = (d.standings || []).filter(r => {
+      if (filterKind === 'human' && r.isBuiltin) return false;
+      if (filterKind === 'bot' && !r.isBuiltin) return false;
+      if (q && !`${r.nickname} ${r.strategyName} ${r.baseModel}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    $('ffaTbody').innerHTML = rows.map(r => {
+      const skinImg = r.skinUrl ? `<img class="skin-thumb" src="${escapeHtml(r.skinUrl)}" alt="" />` : '';
+      const aiTag = r.isBuiltin ? '<span class="badge">官方AI</span> ' : '';
+      const wr = r.games > 0 ? `${Math.round((r.soloWins / r.games) * 100)}%` : '—';
+      const deltaTag = r.recentDeltas?.length
+        ? `<span class="muted small" style="margin-left:6px">(${r.recentDeltas[0].delta >= 0 ? '+' : ''}${r.recentDeltas[0].delta})</span>`
+        : '';
+      return `<tr class="${d.me && r.id === d.me.playerId ? 'me-row' : ''}">
+        <td><span class="rank-medal${r.rank <= 3 ? ` r${r.rank}` : ''}">#${r.rank}</span></td>
+        <td>${skinImg}${aiTag}<strong>${escapeHtml(r.nickname)}</strong></td>
+        <td>${escapeHtml(r.strategyName || '-')}</td>
+        <td class="col-model"><span class="badge model">${escapeHtml(r.baseModel || '-')}</span></td>
+        <td>${r.games || '常驻'}</td>
+        <td>${wr}</td>
+        <td><strong>${r.rating}</strong>${deltaTag}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="7" class="ladder-empty">暂无匹配的席位记录</td></tr>';
+
+    $('ffaHistoryList').innerHTML = (d.history || []).slice(0, 15).map(h => {
+      const top = h.settlement?.[0];
+      const chRow = (h.settlement || []).find(s => s.id === h.challengerId);
+      const dStr = chRow ? `${chRow.delta >= 0 ? '+' : ''}${chRow.delta} 分` : '';
+      return `<div class="ffa-hist-row">
+        <div>
+          <strong>${escapeHtml(h.challengerNickname)}</strong> 发起 ${h.rounds} 局混战
+          <span class="badge">${dStr}</span>
+          ${top ? `<span class="muted small">· 榜首：${escapeHtml(top.nickname)} (${top.points}对比分)</span>` : ''}
+        </div>
+        <div class="head-inline" style="gap:6px">
+          <span class="muted small">${new Date(h.finishedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
+          <button type="button" class="btn-xs" data-ffa-replay="${escapeHtml(h.seriesId)}">观看 60fps 回放</button>
+        </div>
+      </div>`;
+    }).join('') || '<p class="muted small">暂无近期混战记录，点击右侧提交你的策略开启首战，或点击右上角观看「AI 表演赛」。</p>';
+  }
+
+  document.querySelectorAll('#ffaTrackTabs [data-ffa-mode]').forEach(btn => {
+    btn.onclick = () => openFfaLadderView(btn.dataset.ffaMode);
+  });
+  if ($('btnFfaRefresh')) $('btnFfaRefresh').onclick = () => loadFfaLadder();
+  if ($('ffaSearchInput')) $('ffaSearchInput').oninput = () => renderFfaLadder();
+  if ($('selFfaFilter')) $('selFfaFilter').onchange = () => renderFfaLadder();
+  if ($('ffaFileInput')) {
+    $('ffaFileInput').onchange = async e => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      if (f.size > 256 * 1024) return toast('策略不能超过 256 KB', true);
+      ffa.fileCode = await f.text();
+      $('ffaFileLabel').textContent = `已选：${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
+    };
+  }
+
+  async function submitFfaSeries(reuseCurrent = false) {
+    setFormError('ffaSubmitError', '');
+    const btn = $('btnFfaSubmit');
+    btn.disabled = true;
+    try {
+      const res = await api('/api/ffa-ladder/submit', {
+        method: 'POST',
+        body: JSON.stringify({
+          authToken: ladder.authToken || undefined,
+          passcode: $('ffaPasscode')?.value.trim(),
+          nickname: $('ffaNickname')?.value.trim(),
+          mode: ffa.mode,
+          rounds: Number($('ffaRounds')?.value) || 9,
+          strategyName: $('ffaStrategyName')?.value.trim(),
+          aiBrand: $('ffaAiBrand')?.value,
+          aiModel: $('ffaAiModel')?.value.trim(),
+          reuseCurrent,
+          code: reuseCurrent ? '' : ffa.fileCode,
+        }),
+      });
+      if (res.authToken) ladderSaveToken(res.authToken);
+      toast('QuickJS 预检通过，九人混战系列赛已入队开打！');
+      pollFfaJob(res.jobId);
+      loadFfaLadder();
+    } catch (err) {
+      setFormError('ffaSubmitError', err.message);
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  if ($('btnFfaSubmit')) $('btnFfaSubmit').onclick = () => submitFfaSeries(false);
+  if ($('btnFfaReuse')) $('btnFfaReuse').onclick = () => submitFfaSeries(true);
+
+  function pollFfaJob(jobId) {
+    clearTimeout(ffa.pollTimer);
+    ffa.pollingJobId = jobId;
+    const step = async () => {
+      try {
+        const j = await api(`/api/ffa-ladder/jobs/${encodeURIComponent(jobId)}`);
+        const stEl = $('ffaJobStatus');
+        if (j.status === 'queued' || j.status === 'running') {
+          if (stEl) stEl.textContent = `系列赛推演中：第 ${j.currentRound || 1}/${j.rounds} 局...`;
+          ffa.pollTimer = setTimeout(step, 1200);
+        } else if (j.status === 'done') {
+          if (stEl) stEl.textContent = `系列赛已完成结算！可在左侧列表点击「观看 60fps 回放」。`;
+          toast('九人混战系列赛已完成 Elo 结算！');
+          loadFfaLadder();
+        } else {
+          if (stEl) stEl.textContent = `异常中止：${j.error || ''}`;
+        }
+      } catch (_) {}
+    };
+    step();
+  }
+
+  async function playFfaBundle(url, loadingMsg) {
+    try {
+      toast(loadingMsg);
+      const bundle = await api(url);
+      if (!bundle?.games?.length) throw new Error('录像数据为空');
+      bundle.games.forEach(g => state.localPackCache.set(`FFA:${g.gameNo}`, g.pack));
+      state.replayReturnView = 'viewFfaLadder';
+      startReplay('FFA', 1);
+      renderMatchHeader();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+  if ($('ffaHistoryList')) {
+    $('ffaHistoryList').onclick = ev => {
+      const b = ev.target.closest('button[data-ffa-replay]');
+      if (b) playFfaBundle(`/api/ffa-ladder/replay/${encodeURIComponent(b.dataset.ffaReplay)}`, '正在通过动作磁带重建 9 人 60fps 战场...');
+    };
+  }
+  if ($('btnFfaExhibition')) {
+    $('btnFfaExhibition').onclick = () => playFfaBundle(`/api/ffa-ladder/exhibition?mode=${encodeURIComponent(ffa.mode)}`, '正在生成 9 位官方内置 AI 的 60fps 表演赛...');
+  }
+
+  // ══════════════════════════ 64×64 DIY 坦克涂装工作台 ══════════════════════════
+  const skinEditor = {
+    sourceImg: null,
+    currentRgba: null,
+  };
+
+  function syncTopbarSkinBadge() {
+    if ($('hdrSkinLabel')) $('hdrSkinLabel').textContent = state.savedSkinUrl ? '已装备涂装' : '坦克换肤';
+  }
+  syncTopbarSkinBadge();
+
+  function renderSkinEditorPreview() {
+    const spec = window.TankSkinSpec;
+    const cvs = $('skinEditCanvas');
+    if (!spec || !cvs) return;
+    const ctx = cvs.getContext('2d');
+    const off = document.createElement('canvas');
+    off.width = 64;
+    off.height = 64;
+    const octx = off.getContext('2d');
+
+    if (skinEditor.sourceImg) {
+      const zoom = Number($('skinZoom').value) || 1;
+      const rot = (Number($('skinRot').value) || 0) * (Math.PI / 180);
+      const ox = Number($('skinOffX').value) || 0;
+      const oy = Number($('skinOffY').value) || 0;
+      octx.save();
+      octx.translate(32 + ox, 32 + oy);
+      octx.rotate(rot);
+      const scale = Math.min(38 / Math.max(1, skinEditor.sourceImg.width), 30 / Math.max(1, skinEditor.sourceImg.height)) * zoom;
+      octx.drawImage(skinEditor.sourceImg, -skinEditor.sourceImg.width * scale / 2, -skinEditor.sourceImg.height * scale / 2, skinEditor.sourceImg.width * scale, skinEditor.sourceImg.height * scale);
+      octx.restore();
+    } else if (skinEditor.currentRgba) {
+      octx.putImageData(new ImageData(new Uint8ClampedArray(skinEditor.currentRgba), 64, 64), 0, 0);
+    } else {
+      skinEditor.currentRgba = spec.generatePresetRgba('red-flash');
+      octx.putImageData(new ImageData(new Uint8ClampedArray(skinEditor.currentRgba), 64, 64), 0, 0);
+    }
+
+    const rawData = octx.getImageData(0, 0, 64, 64);
+    const checked = spec.applyAndValidateSkinRgba(rawData.data);
+    const displayRgba = checked.rgba || (() => {
+      const tmp = new Uint8ClampedArray(rawData.data);
+      for (let y = 0; y < 64; y++) {
+        for (let x = 0; x < 64; x++) {
+          if (!spec.isDrawablePixel(x, y)) {
+            const idx = (y * 64 + x) * 4;
+            tmp[idx] = tmp[idx + 1] = tmp[idx + 2] = tmp[idx + 3] = 0;
+          }
+        }
+      }
+      return tmp;
+    })();
+    skinEditor.maskedRgba = displayRgba;
+    skinEditor.lastValid = checked;
+
+    octx.clearRect(0, 0, 64, 64);
+    octx.putImageData(new ImageData(displayRgba, 64, 64), 0, 0);
+
+    ctx.clearRect(0, 0, 192, 192);
+    ctx.imageSmoothingEnabled = false;
+    // Draw chassis & cutout guides
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.strokeRect(12 * 3, 16 * 3, 40 * 3, 32 * 3);
+    ctx.fillStyle = 'rgba(250, 61, 87, 0.45)';
+    ctx.fillRect(16 * 3, 18 * 3, 8 * 3, 4 * 3);
+    ctx.fillRect(16 * 3, 42 * 3, 8 * 3, 4 * 3);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+    ctx.fillRect(40 * 3, 28 * 3, 24 * 3, 8 * 3);
+    ctx.drawImage(off, 0, 0, 192, 192);
+
+    const opaque = checked.opaquePixels ?? 0;
+    if ($('skinPixelStat')) {
+      $('skinPixelStat').textContent = `有效不透明像素：${opaque} / 864（最低要求 216）${checked.ok ? ' · 合规' : ' · 不足'}`;
+    }
+
+    const strip = $('skinSeatPreviews');
+    if (strip) {
+      strip.innerHTML = '';
+      for (const col of ['#fa3d57', '#339eff', '#1feb85', '#ffc21f']) {
+        const sc = document.createElement('canvas');
+        sc.width = 64;
+        sc.height = 64;
+        sc.className = 'skin-seat-chip';
+        const sctx = sc.getContext('2d');
+        sctx.fillStyle = col;
+        sctx.fillRect(13, 17, 38, 30);
+        sctx.drawImage(off, 0, 0);
+        sctx.fillStyle = '#e6e6e8';
+        sctx.fillRect(36, 30, 24, 4);
+        strip.appendChild(sc);
+      }
+    }
+  }
+
+  function openSkinModal() {
+    setFormError('skinError', '');
+    $('skinModal')?.classList.remove('hidden');
+    renderSkinEditorPreview();
+  }
+  if ($('btnOpenSkinModal')) $('btnOpenSkinModal').onclick = openSkinModal;
+  if ($('btnOpenSkinFromShowcase')) $('btnOpenSkinFromShowcase').onclick = openSkinModal;
+  document.querySelectorAll('[data-close="skinModal"]').forEach(el => {
+    el.onclick = () => $('skinModal')?.classList.add('hidden');
+  });
+  document.querySelectorAll('.skin-preset-btn').forEach(btn => {
+    btn.onclick = () => {
+      skinEditor.sourceImg = null;
+      skinEditor.currentRgba = window.TankSkinSpec?.generatePresetRgba(btn.dataset.preset);
+      renderSkinEditorPreview();
+    };
+  });
+  if ($('skinFileInput')) {
+    $('skinFileInput').onchange = e => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      if (f.size > 4 * 1024 * 1024) return toast('源图片不能超过 4 MB', true);
+      const url = URL.createObjectURL(f);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        skinEditor.sourceImg = img;
+        $('skinZoom').value = '1';
+        $('skinRot').value = '0';
+        $('skinOffX').value = '0';
+        $('skinOffY').value = '0';
+        renderSkinEditorPreview();
+      };
+      img.src = url;
+    };
+  }
+  ['skinZoom', 'skinRot', 'skinOffX', 'skinOffY'].forEach(id => {
+    if ($(id)) {
+      $(id).oninput = () => {
+        if ($('skinZoomVal')) $('skinZoomVal').textContent = `${Number($('skinZoom').value).toFixed(2)}×`;
+        if ($('skinRotVal')) $('skinRotVal').textContent = `${$('skinRot').value}°`;
+        renderSkinEditorPreview();
+      };
+    }
+  });
+  if ($('btnDownloadSkinTpl')) {
+    $('btnDownloadSkinTpl').onclick = () => {
+      const spec = window.TankSkinSpec;
+      if (!spec) return;
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const g = c.getContext('2d');
+      const img = g.createImageData(64, 64);
+      for (let y = 0; y < 64; y++) {
+        for (let x = 0; x < 64; x++) {
+          if (!spec.isDrawablePixel(x, y)) continue;
+          const idx = (y * 64 + x) * 4;
+          img.data[idx] = 80; img.data[idx + 1] = 160; img.data[idx + 2] = 220; img.data[idx + 3] = 200;
+        }
+      }
+      g.putImageData(img, 0, 0);
+      const a = document.createElement('a');
+      a.href = c.toDataURL('image/png');
+      a.download = 'tank-skin-64-template.png';
+      a.click();
+    };
+  }
+  if ($('btnSaveSkin')) {
+    $('btnSaveSkin').onclick = async () => {
+      setFormError('skinError', '');
+      try {
+        renderSkinEditorPreview();
+        if (!skinEditor.lastValid?.ok) throw new Error(skinEditor.lastValid?.error || '涂装未达标');
+        let bin = '';
+        const bytes = skinEditor.maskedRgba;
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        const rgbaBase64 = btoa(bin);
+        const res = await api('/api/skins', {
+          method: 'POST',
+          body: JSON.stringify({ authToken: ladder.authToken || undefined, rgbaBase64 }),
+        });
+        state.savedSkinUrl = res.skinUrl;
+        try { localStorage.setItem('arena_skin_url', res.skinUrl); } catch (_) {}
+        syncTopbarSkinBadge();
+        $('skinModal')?.classList.add('hidden');
+        toast(res.boundPlayer ? `涂装已保存并绑定至天梯身份「${res.boundPlayer.nickname}」` : '涂装已生成并装备（进入房间或登录天梯将自动展示）');
+      } catch (err) {
+        setFormError('skinError', err.message);
+      }
+    };
+  }
+  if ($('btnResetSkin')) {
+    $('btnResetSkin').onclick = async () => {
+      state.savedSkinUrl = '';
+      try { localStorage.removeItem('arena_skin_url'); } catch (_) {}
+      if (ladder.authToken) {
+        await api('/api/skins/reset', { method: 'POST', body: JSON.stringify({ authToken: ladder.authToken }) }).catch(() => {});
+      }
+      syncTopbarSkinBadge();
+      $('skinModal')?.classList.add('hidden');
+      toast('已恢复默认战车涂装');
+    };
+  }
+
+  // ══════════════════════════ 战车开源展厅 (Compliant Showcase) ══════════════════════════
+  const MODE_LABELS = {
+    standard: '1v1 标准道具',
+    pure: '1v1 无道具',
+    magazine: '1v1 战术弹仓',
+    'ffa-plus': '九人混战·有道具',
+    'ffa-pure': '九人混战·无道具',
+    'ffa-mag': '九人混战·战术弹仓',
+  };
+
+  function openShowcaseView() {
+    if ($('scPassWrap')) $('scPassWrap').classList.toggle('hidden', Boolean(ladder.authToken));
+    showView('viewShowcase');
+    loadShowcase();
+  }
+
+  async function loadShowcase() {
+    try {
+      const qsP = new URLSearchParams();
+      const m = $('scFilterMode')?.value || 'all';
+      const q = ($('scSearchInput')?.value || '').trim();
+      if (m !== 'all') qsP.set('mode', m);
+      if (q) qsP.set('q', q);
+      if ($('scOnlyCode')?.checked) qsP.set('code', '1');
+      if (ladder.authToken) qsP.set('token', ladder.authToken);
+      const data = await api(`/api/showcase?${qsP.toString()}`);
+      renderShowcaseCards(data.cards || []);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  function renderShowcaseCards(cards) {
+    const box = $('showcaseList');
+    if (!box) return;
+    if (!cards.length) {
+      box.innerHTML = '<p class="muted small">当前筛选条件下暂无战车展卡。点击右上角「+ 发布我的战车展卡」分享你的第一台开源战车！</p>';
+      return;
+    }
+    box.innerHTML = cards.map(c => {
+      const skinHtml = c.skinUrl ? `<img class="skin-thumb" src="${escapeHtml(c.skinUrl)}" alt="" style="width:32px;height:32px" />` : '';
+      const codeActions = c.hasCode
+        ? `<button type="button" class="btn-xs" data-sc-view="${escapeHtml(c.id)}">查看源码 (${(c.codeBytes / 1024).toFixed(1)}KB)</button>
+           <a class="btn-xs" href="/api/showcase/${encodeURIComponent(c.id)}/code?download=1" download="${escapeHtml(c.id)}.js">下载 .js</a>`
+        : '<span class="muted small">仅思路展示（未附源码）</span>';
+      const delBtn = c.mine ? `<button type="button" class="btn-xs danger" data-sc-del="${escapeHtml(c.id)}">撤回</button>` : '';
+      return `<article class="showcase-card">
+        <div class="showcase-card-head">
+          ${skinHtml}
+          <div style="min-width:0">
+            <strong style="display:block;font-size:14px">${escapeHtml(c.title)}</strong>
+            <span class="muted small">作者：${escapeHtml(c.nickname)} · ${new Date(c.createdAt).toLocaleDateString('zh-CN')}</span>
+          </div>
+        </div>
+        <div class="head-inline" style="flex-wrap:wrap;gap:6px">
+          <span class="badge">${escapeHtml(MODE_LABELS[c.targetMode] || c.targetMode)}</span>
+          <span class="badge model">${escapeHtml(c.baseModel)}</span>
+        </div>
+        <div class="showcase-summary">${escapeHtml(c.summary)}</div>
+        <div class="head-inline" style="justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:4px">
+          <div class="head-inline" style="gap:6px">${codeActions}</div>
+          ${delBtn}
+        </div>
+      </article>`;
+    }).join('');
+  }
+
+  if ($('btnToggleShowcaseForm')) {
+    $('btnToggleShowcaseForm').onclick = () => {
+      if ($('scPassWrap')) $('scPassWrap').classList.toggle('hidden', Boolean(ladder.authToken));
+      $('showcasePublishCard')?.classList.toggle('hidden');
+    };
+  }
+  if ($('btnCloseShowcaseForm')) $('btnCloseShowcaseForm').onclick = () => $('showcasePublishCard')?.classList.add('hidden');
+  if ($('btnRefreshShowcase')) $('btnRefreshShowcase').onclick = () => loadShowcase();
+  if ($('scFilterMode')) $('scFilterMode').onchange = () => loadShowcase();
+  if ($('scSearchInput')) $('scSearchInput').oninput = () => loadShowcase();
+  if ($('scOnlyCode')) $('scOnlyCode').onchange = () => loadShowcase();
+
+  if ($('btnSubmitShowcase')) {
+    $('btnSubmitShowcase').onclick = async () => {
+      setFormError('scError', '');
+      try {
+        let code = '';
+        const f = $('scCodeFile')?.files?.[0];
+        if (f) {
+          if (f.size > 256 * 1024) throw new Error('公开源码不能超过 256 KB');
+          code = await f.text();
+        }
+        await api('/api/showcase', {
+          method: 'POST',
+          body: JSON.stringify({
+            authToken: ladder.authToken || undefined,
+            passcode: $('scPasscode')?.value.trim(),
+            nickname: $('scNickname')?.value.trim(),
+            skinUrl: state.savedSkinUrl || undefined,
+            title: $('scTitle')?.value.trim(),
+            targetMode: $('scMode')?.value,
+            aiBrand: $('scAiBrand')?.value,
+            aiModel: $('scAiModel')?.value.trim(),
+            summary: $('scSummary')?.value.trim(),
+            code,
+          }),
+        });
+        if ($('scTitle')) $('scTitle').value = '';
+        if ($('scSummary')) $('scSummary').value = '';
+        if ($('scCodeFile')) $('scCodeFile').value = '';
+        $('showcasePublishCard')?.classList.add('hidden');
+        toast('战车展卡已发布到开源展厅！');
+        loadShowcase();
+      } catch (err) {
+        setFormError('scError', err.message);
+      }
+    };
+  }
+
+  if ($('showcaseList')) {
+    $('showcaseList').onclick = async ev => {
+      const vBtn = ev.target.closest('button[data-sc-view]');
+      if (vBtn) {
+        try {
+          const d = await api(`/api/showcase/${encodeURIComponent(vBtn.dataset.scView)}/code`);
+          state.currentDocMarkdown = d.code || '';
+          $('docModalTitle').textContent = `${d.title}（作者：${d.nickname}）`;
+          $('docModalBody').innerHTML = `<pre><code>${escapeHtml(d.code)}</code></pre>`;
+          $('docModal').classList.remove('hidden');
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+      const dBtn = ev.target.closest('button[data-sc-del]');
+      if (dBtn) {
+        try {
+          await api(`/api/showcase/${encodeURIComponent(dBtn.dataset.scDel)}`, {
+            method: 'DELETE',
+            body: JSON.stringify({ authToken: ladder.authToken || undefined, passcode: $('scPasscode')?.value.trim() }),
+          });
+          toast('已撤回删除展卡');
+          loadShowcase();
+        } catch (err) { toast(err.message, true); }
+      }
+    };
+  }
   document.querySelectorAll('.btn-back-portal').forEach(b => { b.onclick = () => showView('viewPortal'); });
   $('btnLadderRefresh').onclick = () => loadLadder();
   document.querySelectorAll('#ladderTrackTabs [data-ladder-mode]').forEach(btn => {
@@ -4084,6 +4766,10 @@
     $('joinCode').value = qRoom.toUpperCase();
     showView('viewEntry');
   } else if (qView === 'ladder') {
-    openLadderView(qMode === 'pure' ? 'pure' : 'standard');
+    openLadderView(qMode === 'pure' ? 'pure' : qMode === 'magazine' ? 'magazine' : 'standard');
+  } else if (qView === 'ffa') {
+    openFfaLadderView(qMode);
+  } else if (qView === 'showcase') {
+    openShowcaseView();
   }
 })();

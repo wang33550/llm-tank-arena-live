@@ -28,7 +28,23 @@
     WallBreaker:   { label: '破墙钻头', short: '拆墙',   color: '#c9c9cd' },
     DeathRay:      { label: '死亡射线', short: '死光',   color: '#d07be8' },
     Laser:         { label: '激光瞄准', short: '激光',   color: '#e5534b' },
+    ExtendedMag:   { label: '扩容弹夹', short: '扩容',   color: '#a3e635' },
   };
+
+  const skinImageCache = new Map(); // skinUrl -> { img, loaded, error }
+  function getSkinImage(skinUrl) {
+    if (!skinUrl || typeof Image === 'undefined') return null;
+    let entry = skinImageCache.get(skinUrl);
+    if (!entry) {
+      const img = new Image();
+      entry = { img, loaded: false, error: false };
+      img.onload = () => { entry.loaded = true; };
+      img.onerror = () => { entry.error = true; };
+      img.src = skinUrl;
+      skinImageCache.set(skinUrl, entry);
+    }
+    return entry.loaded && !entry.error ? entry.img : null;
+  }
 
   const TANK_ANIMS = {
     Default: [18.3, 14.2, 15.6, 18.3],
@@ -200,6 +216,7 @@
   const xrayState = {
     enabled: false,
     pinnedSeatId: 0,
+    highlightSeatId: 0,
   };
   let lastXRaySummary = { enabled: false };
   const lastTransform = { ox: 0, oy: 0, scale: 1 };
@@ -596,19 +613,32 @@
   }
 
   // ────────────────────────── Cyber Theme Tank & Scene ──────────────────────────
-  function drawCyberTank(ctx, t, colArr, name, timeSec, isFocused) {
+  function drawCyberTank(ctx, t, colArr, name, timeSec, isFocused, extraOpt = {}) {
     const [r, g, b] = pctToTuple(colArr);
     const accent = `rgb(${r},${g},${b})`;
-    // Vivid armor hue without washing all tanks into cool slate-blue
     const hull = `rgb(${Math.min(255, Math.round(r * 0.72 + 12))},${Math.min(255, Math.round(g * 0.72 + 12))},${Math.min(255, Math.round(b * 0.72 + 12))})`;
     const dark = `rgb(${Math.round(r * 0.28)},${Math.round(g * 0.28)},${Math.round(b * 0.28)})`;
+    const isHighlighted = Boolean(extraOpt.isHighlighted);
+    const skinImg = extraOpt.skinUrl ? getSkinImage(extraOpt.skinUrl) : null;
 
-    if (isFocused) {
+    if (isFocused || isHighlighted) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(232, 245, 163, 0.92)';
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = isHighlighted ? 'rgba(163, 230, 53, 0.95)' : 'rgba(232, 245, 163, 0.92)';
+      ctx.lineWidth = isHighlighted ? 2.4 : 1.8;
       ctx.beginPath();
-      ctx.arc(t.x, t.y, 23, 0, Math.PI * 2);
+      ctx.arc(t.x, t.y, isHighlighted ? 25 : 23, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (t.shield) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 19.5 + Math.sin(timeSec * 16) * 0.8, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
       ctx.restore();
     }
@@ -651,13 +681,21 @@
       ctx.beginPath(); ctx.moveTo(x, 5.7); ctx.lineTo(x, 9.0); ctx.stroke();
     }
 
-    // Armor hull
-    ctx.fillStyle = hull;
+    // Armor hull (underlay shines through seat-color cutout windows when DIY skin is equipped)
+    ctx.fillStyle = skinImg ? accent : hull;
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1.6;
     roundRect(ctx, -11.2, -6.4, 21.4, 12.6, 2.6);
     ctx.fill();
     ctx.stroke();
+
+    if (skinImg) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      // 64x64 template @ 0.6 world px/pixel => 38.4x38.4 centered at (0,0); 40x32 chassis maps 1:1 to 24x19.2 hitbox
+      ctx.drawImage(skinImg, -19.2, -19.2, 38.4, 38.4);
+      ctx.restore();
+    }
 
     // Weapon barrel
     const fx = weaponFx(t.weapon, t.frame);
@@ -700,22 +738,25 @@
       ctx.fillRect(2, -1.6, fx - 2, 3.2);
     }
 
-    // Turret cap
-    ctx.fillStyle = '#111112';
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(-1, 0, 5.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = accent;
-    ctx.beginPath(); ctx.arc(-1, 0, 2.4, 0, Math.PI * 2); ctx.fill();
+    // Turret cap (skip opaque cap center if custom skin paints central emblem, keep subtle ring)
+    if (!skinImg) {
+      ctx.fillStyle = '#111112';
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(-1, 0, 5.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = accent;
+      ctx.beginPath(); ctx.arc(-1, 0, 2.4, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.restore();
 
-    // Overhead dark tactical nametag pill with team color swatch
+    // Overhead dark tactical nametag pill + optional multi-segment magazine bar
+    const magOn = Boolean(extraOpt.magazineOn);
     ctx.save();
-    ctx.translate(t.x, t.y - 20);
+    ctx.translate(t.x, t.y - (magOn ? 25 : 20));
     const tag = t.danger >= 75 ? `${name} · 危${t.danger}%` : name;
     ctx.font = '650 9.5px "Inter", -apple-system, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
     const tw = ctx.measureText(tag).width;
-    const pw = tw + 20, ph = 14;
+    const pw = Math.max(magOn ? 46 : 0, tw + 20), ph = 14;
     ctx.fillStyle = 'rgba(20, 20, 21, 0.88)';
     ctx.strokeStyle = t.danger >= 75 ? 'rgba(229, 83, 75, 0.9)' : `rgba(${r},${g},${b},0.85)`;
     ctx.lineWidth = 1.1;
@@ -729,6 +770,38 @@
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(tag, -pw / 2 + 12.5, 0.5);
+
+    if (magOn) {
+      const cap = Math.max(1, Math.min(8, Number(t.capacity) || 6));
+      const ammo = Math.max(0, Math.min(cap, Number(t.ammo ?? cap)));
+      const reloadPct = Math.max(0, Math.min(100, Number(t.reloadPct ?? 100)));
+      const barW = Math.min(54, Math.max(38, pw - 4));
+      const barY = ph / 2 + 2.2;
+      ctx.fillStyle = 'rgba(12, 14, 18, 0.92)';
+      roundRect(ctx, -barW / 2 - 1, barY - 1, barW + 2, 5.8, 2);
+      ctx.fill();
+      const gap = 1.2;
+      const segW = (barW - gap * (cap - 1)) / cap;
+      for (let si = 0; si < cap; si++) {
+        const sx0 = -barW / 2 + si * (segW + gap);
+        if (si < ammo) {
+          ctx.fillStyle = cap > 6 ? '#a3e635' : '#34d399';
+        } else if (si === ammo && reloadPct < 100) {
+          ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+          ctx.fillRect(sx0, barY, segW, 3.8);
+          ctx.fillStyle = '#f59e0b';
+          ctx.fillRect(sx0, barY, segW * (reloadPct / 100), 3.8);
+          continue;
+        } else {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+        }
+        ctx.fillRect(sx0, barY, segW, 3.8);
+      }
+      if (ammo === 0 && reloadPct < 100) {
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(-barW / 2, barY + 3.2, barW * (reloadPct / 100), 1.3);
+      }
+    }
     ctx.restore();
   }
 
@@ -793,6 +866,57 @@
     }
 
     const tSec = frame?.t || 0;
+
+    // Dynamic Shrinking Zone (waiting=0, warning=1, shrinking=2, final=3)
+    if (Array.isArray(frame?.zone) && frame.zone[3] >= 1) {
+      const [zx, zy, zr, zPhase, tx, ty, tr] = frame.zone;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(b.x0, b.y0, bw, bh);
+      ctx.arc(zx, zy, Math.max(8, zr), 0, Math.PI * 2, true);
+      ctx.fillStyle = zPhase === 3 ? 'rgba(229, 83, 75, 0.13)' : 'rgba(240, 164, 58, 0.09)';
+      ctx.fill('evenodd');
+
+      if ((zPhase === 1 || zPhase === 2) && tr > 0) {
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.arc(tx, ty, tr, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (zPhase >= 2) {
+        ctx.setLineDash([]);
+        ctx.strokeStyle = zPhase === 3 ? 'rgba(239, 68, 68, 0.82)' : 'rgba(245, 158, 11, 0.82)';
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.arc(zx, zy, Math.max(8, zr), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 3-Second Powerup Drop Preview Ring
+    if (Array.isArray(frame?.powerupPreview) && frame.powerupPreview.length >= 3) {
+      const [px, py, remSec] = frame.powerupPreview;
+      const frac = Math.max(0.05, Math.min(1, 1 - remSec / 3));
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(0, 0, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.stroke();
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '700 8px "Inter", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${Number(remSec).toFixed(1)}s`, 0, 0.5);
+      ctx.restore();
+    }
 
     // Powerups
     for (const p of frame?.powerups || []) {
@@ -971,11 +1095,18 @@
 
     // Tanks
     const nameMap = Object.fromEntries((header.players || []).map(p => [p.seatId, p.tankName]));
+    const skinMap = Object.fromEntries((header.players || []).map(p => [p.seatId, p.skinUrl || null]));
+    const magMode = Boolean(header.magazineOn);
     for (const t of frame?.tanks || []) {
       if (!t.alive) continue;
       const colArr = resolveSeatTuple(header, t.seatId);
       const isFocused = Boolean(xrayOn && focusTank && focusTank.seatId === t.seatId);
-      drawCyberTank(ctx, t, colArr, nameMap[t.seatId] || `#${t.seatId}`, tSec, isFocused);
+      const isHighlighted = Boolean(xrayState.highlightSeatId && xrayState.highlightSeatId === t.seatId);
+      drawCyberTank(ctx, t, colArr, nameMap[t.seatId] || `#${t.seatId}`, tSec, isFocused, {
+        skinUrl: skinMap[t.seatId],
+        magazineOn: magMode,
+        isHighlighted,
+      });
     }
 
     // Sparks & shockwave rings
@@ -1089,6 +1220,16 @@
     return xrayState.pinnedSeatId;
   }
 
+  function setHighlightSeat(seatId) {
+    const id = Number(seatId) || 0;
+    xrayState.highlightSeatId = xrayState.highlightSeatId === id ? 0 : id;
+    return xrayState.highlightSeatId;
+  }
+
+  function getHighlightSeat() {
+    return xrayState.highlightSeatId;
+  }
+
   window.ArenaAudio = ArenaAudio;
   window.ArenaRenderer = {
     render: renderArenaCanvas,
@@ -1099,6 +1240,8 @@
     getXRay,
     getXRaySummary,
     pinXRayAtCanvas,
+    setHighlightSeat,
+    getHighlightSeat,
     clientToWorld,
     decodeManeuver,
     WEAPON_META,

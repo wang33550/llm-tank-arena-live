@@ -10,6 +10,8 @@ const { WebSocketServer } = require('ws');
 const { RoomManager, MAX_ROOM_SEATS } = require('./room_manager');
 const { createPasscodeStore } = require('./passcode_store');
 const { LadderManager } = require('./ladder_manager');
+const { FfaLadderManager } = require('./ffa_ladder_manager');
+const { CommunityStore } = require('./community_store');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const DOCS_DIR = path.join(__dirname, '..', 'docs');
@@ -176,8 +178,42 @@ function createArenaServer(opts = {}) {
     passcodeErrMsg: ladderPassErrMsg,
     shouldYieldToRooms: () => manager.hasActiveRunningRoom(),
   });
+  const ffaLadder = new FfaLadderManager({
+    ...opts,
+    ladderManager: ladder,
+    shouldYieldToRooms: () => manager.hasActiveRunningRoom(),
+  });
+  const community = new CommunityStore({
+    ...opts,
+    ladderManager: ladder,
+    passcodeStore,
+  });
   const limitLadderAuth = createRateLimiter(12);
   const limitLadderChallenge = createRateLimiter(6);
+  const limitSkinUpload = createRateLimiter(24);
+  const limitShowcaseWrite = createRateLimiter(12);
+
+  function sendGzipWire(res, req, wire, cacheControl = 'private, no-cache') {
+    const headers = {
+      ...SECURITY_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': cacheControl,
+      'ETag': wire.etag,
+      'Vary': 'Accept-Encoding',
+    };
+    if (req.headers['if-none-match'] === wire.etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+    if (canGzip(req)) {
+      res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip' });
+      res.end(wire.gzBuf);
+    } else {
+      res.writeHead(200, headers);
+      res.end(zlib.gunzipSync(wire.gzBuf));
+    }
+  }
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -225,6 +261,8 @@ function createArenaServer(opts = {}) {
           passcode: body.passcode,
           nickname: body.nickname,
           baseModel: body.baseModel,
+          aiBrand: body.aiBrand,
+          aiModel: body.aiModel,
           mode: body.mode === 'recover' ? 'recover' : 'auto',
           ladderMode: body.ladderMode,
         });
@@ -270,6 +308,127 @@ function createArenaServer(opts = {}) {
           res.end(zlib.gunzipSync(wire.gzBuf));
         }
         return;
+      }
+
+      const mLadderHistReplay = /^\/api\/ladder\/replay\/([A-Za-z0-9_-]+)$/.exec(p);
+      if (mLadderHistReplay && req.method === 'GET') {
+        const fps = Number(url.searchParams.get('fps')) === 15 ? 15 : 60;
+        const wire = await ladder.getHistoricalReplayWire(mLadderHistReplay[1], { fps });
+        if (!wire) return sendJson(res, 404, { error: '该场历史对局的磁带回放不存在或已过期（保留最近 7 天）' });
+        return sendGzipWire(res, req, wire, 'public, max-age=3600');
+      }
+
+      // 0b) 9-Player Async FFA Elo Ladder API
+      if (p === '/api/ffa-ladder' && req.method === 'GET') {
+        return sendJson(
+          res,
+          200,
+          ffaLadder.getPublicState(url.searchParams.get('token'), url.searchParams.get('mode')),
+          req
+        );
+      }
+
+      if (p === '/api/ffa-ladder/submit' && req.method === 'POST') {
+        if (!limitLadderChallenge(clientIp)) {
+          return sendJson(res, 429, { error: '系列赛提交过于频繁，请稍后再试。' });
+        }
+        const body = await readJsonBody(req, 512 * 1024);
+        const result = await ffaLadder.submitSeries(body);
+        return sendJson(res, 200, result, req);
+      }
+
+      const mFfaJob = /^\/api\/ffa-ladder\/jobs\/([A-Za-z0-9_-]+)$/.exec(p);
+      if (mFfaJob && req.method === 'GET') {
+        const job = ffaLadder.serializeJob(mFfaJob[1]);
+        if (!job) return sendJson(res, 404, { error: '混战任务不存在或已过期' });
+        return sendJson(res, 200, job, req);
+      }
+
+      const mFfaReplay = /^\/api\/ffa-ladder\/replay\/([A-Za-z0-9_-]+)$/.exec(p);
+      if (mFfaReplay && req.method === 'GET') {
+        const wire = await ffaLadder.getSeriesReplayWire(mFfaReplay[1]);
+        if (!wire) return sendJson(res, 404, { error: '该组混战系列赛录像不存在或已过期' });
+        return sendGzipWire(res, req, wire, 'public, max-age=3600');
+      }
+
+      if (p === '/api/ffa-ladder/exhibition' && req.method === 'GET') {
+        const wire = await ffaLadder.runExhibitionWire(url.searchParams.get('mode'));
+        return sendGzipWire(res, req, wire, 'public, max-age=1800');
+      }
+
+      // 0c) 64x64 DIY Tank Skins & Passcode-Authenticated Showcase Hub
+      if (p === '/api/skins' && req.method === 'POST') {
+        if (!limitSkinUpload(clientIp)) {
+          return sendJson(res, 429, { error: '换肤请求过于频繁，请稍后再试。' });
+        }
+        const body = await readJsonBody(req, 256 * 1024);
+        const result = community.saveSkin(body);
+        return sendJson(res, 200, result, req);
+      }
+
+      if (p === '/api/skins/reset' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        return sendJson(res, 200, community.resetSkin(body), req);
+      }
+
+      const mSkinPng = /^\/api\/skins\/([A-Za-z0-9_-]+\.png)$/.exec(p);
+      if (mSkinPng && req.method === 'GET') {
+        const item = community.getSkinPng(mSkinPng[1]);
+        if (!item) return sendJson(res, 404, { error: '涂装图片不存在' });
+        const headers = {
+          ...SECURITY_HEADERS,
+          'Content-Type': 'image/png',
+          'Cache-Control': 'public, max-age=86400',
+          'ETag': item.etag,
+        };
+        if (req.headers['if-none-match'] === item.etag) {
+          res.writeHead(304, headers);
+          res.end();
+          return;
+        }
+        res.writeHead(200, headers);
+        res.end(item.buf);
+        return;
+      }
+
+      if (p === '/api/showcase' && req.method === 'GET') {
+        const result = community.listShowcase({
+          mode: url.searchParams.get('mode') || '',
+          query: url.searchParams.get('q') || '',
+          withCodeOnly: url.searchParams.get('code') === '1',
+          authToken: url.searchParams.get('token') || '',
+        });
+        return sendJson(res, 200, result, req);
+      }
+
+      if (p === '/api/showcase' && req.method === 'POST') {
+        if (!limitShowcaseWrite(clientIp)) {
+          return sendJson(res, 429, { error: '发布过于频繁，请稍后再试。' });
+        }
+        const body = await readJsonBody(req, 512 * 1024);
+        return sendJson(res, 201, community.publishShowcase(body), req);
+      }
+
+      const mShowCode = /^\/api\/showcase\/([A-Za-z0-9_-]+)\/code$/.exec(p);
+      if (mShowCode && req.method === 'GET') {
+        const found = community.getShowcaseCode(mShowCode[1]);
+        if (!found) return sendJson(res, 404, { error: '该展卡未附带公开源码或不存在' });
+        if (url.searchParams.get('download') === '1') {
+          res.writeHead(200, {
+            ...SECURITY_HEADERS,
+            'Content-Type': 'application/javascript; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${found.card.id}.js"`,
+          });
+          res.end(found.code);
+          return;
+        }
+        return sendJson(res, 200, { id: found.card.id, title: found.card.title, nickname: found.card.nickname, code: found.code }, req);
+      }
+
+      const mShowDel = /^\/api\/showcase\/([A-Za-z0-9_-]+)$/.exec(p);
+      if (mShowDel && req.method === 'DELETE') {
+        const body = await readJsonBody(req);
+        return sendJson(res, 200, community.deleteShowcase(mShowDel[1], body), req);
       }
 
       // 1) Docs API
@@ -405,7 +564,10 @@ function createArenaServer(opts = {}) {
 
         if (req.method === 'POST' && sub === 'powerups') {
           const body = await readJsonBody(req);
-          const pwrRes = manager.setPowerupsMode(code, body.token, body.powerupsOn);
+          const pwrRes = manager.setPowerupsMode(code, body.token, body.powerupsOn, {
+            magazineOn: body.magazineOn,
+            dynamicZoneOn: body.dynamicZoneOn,
+          });
           return sendJson(res, 200, { ok: true, ...pwrRes });
         }
 
@@ -548,6 +710,7 @@ function createArenaServer(opts = {}) {
     clearInterval(heartbeat);
     if (typeof manager.destroy === 'function') manager.destroy();
     ladder.destroy();
+    ffaLadder.destroy();
   });
 
   wss.on('connection', (ws, req) => {
@@ -563,7 +726,7 @@ function createArenaServer(opts = {}) {
     }
   });
 
-  return { server, wss, manager, ladder };
+  return { server, wss, manager, ladder, ffaLadder, community };
 }
 
 if (require.main === module) {

@@ -1558,3 +1558,111 @@ pre.code-view {
   .pm-route { stroke-dashoffset: 0; }
   button:active:not(:disabled), .portal-card:active:not(:disabled), .rail-btn:active { transform: none; }
 }
+
+
+/* ══════════════════════ Co-Creator Merge Additions (FFA Elo, Showcase, DIY Skins, 3-Mode) ══════════════════════ */
+.seg-mode.seg-mode-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.input-compact, .select-compact {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: #141416;
+  color: var(--fg);
+  font-size: 12px;
+  width: auto;
+  min-width: 110px;
+}
+.input-compact { min-width: 145px; }
+.skin-thumb {
+  width: 24px;
+  height: 24px;
+  image-rendering: pixelated;
+  vertical-align: middle;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  margin-right: 6px;
+}
+.skin-editor-layout {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.skin-preview-main {
+  width: 192px;
+  height: 192px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: repeating-conic-gradient(#191a1d 0% 25%, #111214 0% 50%) 50% / 16px 16px;
+  image-rendering: pixelated;
+}
+.skin-seat-strip {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  justify-content: center;
+}
+.skin-seat-chip {
+  width: 42px;
+  height: 34px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #131416;
+  image-rendering: pixelated;
+}
+.showcase-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.showcase-card {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.showcase-card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.showcase-summary {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  flex: 1 1 auto;
+}
+.ffa-history-list {
+  display: grid;
+  gap: 8px;
+}
+.ffa-hist-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.018);
+  font-size: 12.5px;
+}
+.tel-item { cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease; }
+.tel-item.is-highlighted {
+  border-color: #a3e635 !important;
+  box-shadow: 0 0 0 1px rgba(163, 230, 53, 0.45);
+}
+@media (max-width: 640px) {
+  .seg-mode.seg-mode-3 { grid-template-columns: 1fr; }
+  .skin-editor-layout { grid-template-columns: 1fr; justify-items: center; }
+  .input-compact, .select-compact { flex: 1 1 120px; min-width: 0; }
+}

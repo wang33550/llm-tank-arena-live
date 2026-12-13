@@ -6,9 +6,12 @@
   "scripts": {
     "start": "node server/index.js",
     "test": "node test/e2e_arena_test.js",
+    "practice": "node scripts/practice_cli.js",
     "build:offline": "node scripts/build_offline_practice.js"
   },
   "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0",
     "ws": "^8.18.0"
   }
 }

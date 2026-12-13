@@ -18,7 +18,7 @@ const {
 const WORKER_PATH = path.join(__dirname, 'sim_worker.js');
 const DATA_DIR = path.join(__dirname, '..', 'data', 'matches');
 const MAX_ROOM_SEATS = 32;
-const PACKED_WEAPONS = ['Default', 'Laser', 'FragBomb', 'GatlingGun', 'HomingMissile', 'DeathRay', 'Mines', 'RCMissile', 'WallBreaker', 'Tribullet'];
+const PACKED_WEAPONS = ['Default', 'Laser', 'FragBomb', 'GatlingGun', 'HomingMissile', 'DeathRay', 'Mines', 'RCMissile', 'WallBreaker', 'Tribullet', 'ExtendedMag'];
 const WEAPON_INDEX = Object.fromEntries(PACKED_WEAPONS.map((w, i) => [w, i]));
 
 function packGameForClient(header, gameResult, fps = 30) {
@@ -27,7 +27,7 @@ function packGameForClient(header, gameResult, fps = 30) {
     const tMap = new Map((f.tanks || []).map(t => [t.seatId, t]));
     const tanksPacked = seats.map(sid => {
       const t = tMap.get(sid);
-      if (!t) return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 99];
+      if (!t) return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 99, 6, 6, 100, 0];
       return [
         t.x,
         t.y,
@@ -40,6 +40,10 @@ function packGameForClient(header, gameResult, fps = 30) {
         t.keys || 0,
         t.speed || 0,
         t.minPx ?? 99,
+        t.ammo ?? 6,
+        t.capacity ?? 6,
+        t.reloadPct ?? 100,
+        t.shield ? 1 : 0,
       ];
     });
     const powerupsPacked = (f.powerups || []).map(p => [
@@ -59,7 +63,15 @@ function packGameForClient(header, gameResult, fps = 30) {
       f.rays || [],
       f.debris || [],
     ];
-    if (f.wbLines && f.wbLines.length) arr.push(f.wbLines);
+    if ((f.wbLines && f.wbLines.length) || f.zone || f.powerupPreview) {
+      arr.push(f.wbLines || []);
+    }
+    if (f.zone || f.powerupPreview) {
+      arr.push(f.zone || null);
+    }
+    if (f.powerupPreview) {
+      arr.push(f.powerupPreview);
+    }
     return arr;
   });
 
@@ -75,6 +87,7 @@ function packGameForClient(header, gameResult, fps = 30) {
     events: gameResult.matchEvents || [],
     wallSnapshots: gameResult.wallSnapshots || [],
     standings: gameResult.standings || [],
+    actionTape: gameResult.actionTape || null,
   };
 }
 
@@ -116,9 +129,11 @@ function genToken() {
   return crypto.randomBytes(16).toString('hex');
 }
 
+const WORKER_LIMITS = { maxOldGenerationSizeMb: 384, stackSizeMb: 4 };
+
 function runWorkerTask(type, payload, onProgress = null) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(WORKER_PATH);
+    const worker = new Worker(WORKER_PATH, { resourceLimits: WORKER_LIMITS });
     const id = 1;
     let settled = false;
     worker.on('message', msg => {
@@ -157,7 +172,7 @@ function createRoundWorkerPool(maxWorkers = 1) {
 
   const ensureWorker = slot => {
     if (slot.worker) return slot.worker;
-    const worker = new Worker(WORKER_PATH);
+    const worker = new Worker(WORKER_PATH, { resourceLimits: WORKER_LIMITS });
     slot.worker = worker;
 
     const failActive = err => {
@@ -394,6 +409,7 @@ class RoomManager {
     seats[0].tankName = `${hostNickname}-Tank`;
     seats[0].isHost = true;
     seats[0].shareSourceAfterMatch = opts.shareSourceAfterMatch === true;
+    if (opts.skinUrl) seats[0].skinUrl = String(opts.skinUrl).slice(0, 120);
 
     const nowTs = Date.now();
     const room = {
@@ -411,6 +427,8 @@ class RoomManager {
         iterationMinutes,
         maxGameSec,
         powerupsOn: opts.powerupsOn !== false,
+        magazineOn: Boolean(opts.magazineOn),
+        dynamicZoneOn: opts.dynamicZoneOn !== false,
         progressiveScoring: !!opts.progressiveScoring,
         overtimeOn: opts.overtimeOn !== false,
         overtimeMaxSec,
@@ -445,6 +463,9 @@ class RoomManager {
       nickname: '',
       tankName: `Tank #${seatId}`,
       baseModel: 'Claude',
+      aiBrand: 'Claude',
+      aiModel: '',
+      skinUrl: null,
       iterationNote: '',
       currentVersion: 0,
       versions: {}, // roundVersion (0..3) -> { version, code, baseModel, tankName, iterationNote, uploadedAt, diffStats, preflight }
@@ -503,6 +524,7 @@ class RoomManager {
     empty.tankName = `${nickname}-Tank`;
     empty.connected = true;
     empty.shareSourceAfterMatch = opts.shareSourceAfterMatch === true;
+    if (opts.skinUrl) empty.skinUrl = String(opts.skinUrl).slice(0, 120);
     if (!room.hostToken) {
       empty.isHost = true;
       room.hostToken = token;
@@ -624,17 +646,21 @@ class RoomManager {
     };
   }
 
-  setPowerupsMode(code, token, powerupsOnRaw) {
+  setPowerupsMode(code, token, powerupsOnRaw, extra = {}) {
     const room = this.getRoom(code);
     if (!room) throw new Error('房间不存在。');
-    if (token !== room.hostToken) throw new Error('仅房主可以调整比赛道具规则。');
+    if (token !== room.hostToken) throw new Error('仅房主可以调整比赛道具与弹仓规则。');
     if (room.phase !== 'LOBBY') {
-      throw new Error('仅第 1 轮开战前（备战室）可切换道具模式，开赛后整场 4 轮锁定不可更改。');
+      throw new Error('仅第 1 轮开战前（备战室）可切换武器与弹仓模式，开赛后整场 4 轮锁定不可更改。');
     }
-    const nextOn = Boolean(powerupsOnRaw);
+    const nextOn = powerupsOnRaw !== undefined ? Boolean(powerupsOnRaw) : room.config.powerupsOn;
+    const nextMag = extra && extra.magazineOn !== undefined ? Boolean(extra.magazineOn) : Boolean(room.config.magazineOn);
+    const nextZone = extra && extra.dynamicZoneOn !== undefined ? Boolean(extra.dynamicZoneOn) : (room.config.dynamicZoneOn !== false);
     let resetReadyCount = 0;
-    if (room.config.powerupsOn !== nextOn) {
+    if (room.config.powerupsOn !== nextOn || Boolean(room.config.magazineOn) !== nextMag || (room.config.dynamicZoneOn !== false) !== nextZone) {
       room.config.powerupsOn = nextOn;
+      room.config.magazineOn = nextMag;
+      room.config.dynamicZoneOn = nextZone;
       for (const s of room.seats) {
         if (s.playerToken && s.ready) {
           s.ready = false;
@@ -645,12 +671,16 @@ class RoomManager {
       this.broadcastEvent(room, {
         type: 'rules_updated',
         powerupsOn: nextOn,
+        magazineOn: nextMag,
+        dynamicZoneOn: nextZone,
         resetReadyCount,
       });
       this.broadcastRoomState(room);
     }
     return {
       powerupsOn: room.config.powerupsOn,
+      magazineOn: Boolean(room.config.magazineOn),
+      dynamicZoneOn: room.config.dynamicZoneOn !== false,
       resetReadyCount,
     };
   }
@@ -667,17 +697,26 @@ class RoomManager {
 
     const targetVer = room.currentRound - 1; // R1 -> v0, R2 -> v1, R3 -> v2, R4 -> v3
     const tankName = String(payload.tankName || seat.tankName || `Tank #${seat.seatId}`).trim().slice(0, 22);
-    const baseModel = String(payload.baseModel || seat.baseModel || 'Custom').trim().slice(0, 48);
+    const aiBrand = String(payload.aiBrand || seat.aiBrand || '').trim().slice(0, 28);
+    const aiModel = String(payload.aiModel || seat.aiModel || '').trim().slice(0, 36);
+    const combinedModel = aiBrand
+      ? (aiBrand === '纯手写' || !aiModel ? aiBrand : `${aiBrand} · ${aiModel}`).slice(0, 48)
+      : String(payload.baseModel || seat.baseModel || 'Custom').trim().slice(0, 48);
+    const baseModel = combinedModel;
     const iterationNote = String(payload.iterationNote || '').trim().slice(0, 160);
     const srcCode = String(payload.code || '');
 
     const report = await runWorkerTask('preflight', {
       code: srcCode,
       powerupsOn: room.config.powerupsOn !== false,
+      magazineOn: Boolean(room.config.magazineOn),
     });
 
     seat.tankName = tankName || seat.tankName;
     seat.baseModel = baseModel || seat.baseModel;
+    if (aiBrand) seat.aiBrand = aiBrand;
+    if (payload.aiModel !== undefined) seat.aiModel = aiModel;
+    if (payload.skinUrl !== undefined) seat.skinUrl = payload.skinUrl ? String(payload.skinUrl).slice(0, 120) : null;
     seat.iterationNote = iterationNote;
 
     if (!report.ok) {
@@ -858,6 +897,9 @@ class RoomManager {
         seatId: s.seatId,
         tankName: s.tankName,
         baseModel: s.baseModel,
+        aiBrand: s.aiBrand || '',
+        aiModel: s.aiModel || '',
+        skinUrl: s.skinUrl || null,
         version: ver.version,
         code: ver.code,
       };
@@ -887,12 +929,17 @@ class RoomManager {
       timedOut: gameResult.timedOut,
       maxGameSec: room.config.maxGameSec,
       powerupsOn: room.config.powerupsOn !== false,
+      magazineOn: Boolean(room.config.magazineOn),
+      dynamicZoneOn: room.config.dynamicZoneOn !== false,
       roundWeight,
       priorScores,
       players: playersPayload.map(p => ({
         seatId: p.seatId,
         tankName: p.tankName,
         baseModel: p.baseModel,
+        aiBrand: p.aiBrand || '',
+        aiModel: p.aiModel || '',
+        skinUrl: p.skinUrl || null,
         version: p.version,
       })),
     });
@@ -929,6 +976,8 @@ class RoomManager {
           roundNo,
           gameNo: gNo,
           powerupsOn: room.config.powerupsOn,
+          magazineOn: Boolean(room.config.magazineOn),
+          dynamicZoneOn: room.config.dynamicZoneOn !== false,
           roundWeight,
           maxGameSec: room.config.maxGameSec,
           mapSize: room.config.mapSize || 'auto',
@@ -1458,6 +1507,9 @@ class RoomManager {
         nickname: s.nickname,
         tankName: s.tankName,
         baseModel: s.baseModel,
+        aiBrand: s.aiBrand || '',
+        aiModel: s.aiModel || '',
+        skinUrl: s.skinUrl || null,
         iterationNote: s.iterationNote,
         currentVersion: s.currentVersion,
         hasCurrentRoundCode: !!s.versions[room.currentRound - 1],

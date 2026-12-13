@@ -13,14 +13,33 @@ const WORKER_PATH = path.join(__dirname, 'sim_worker.js');
 const DEFAULT_LADDER_DIR = path.join(__dirname, '..', 'data', 'ladder');
 const GATEKEEPER_ID = 'gatekeeper_fablev2';
 const MAX_DEFENSE_HISTORY = 50;
-const LADDER_MODES = ['standard', 'pure'];
+const MAX_TAPE_ARCHIVES = 240;
+const LADDER_MODES = ['standard', 'pure', 'magazine'];
+const WORKER_LIMITS = { maxOldGenerationSizeMb: 384, stackSizeMb: 4 };
 
 function normalizeLadderMode(raw) {
-  return raw === 'pure' || raw === 'no_powerups' ? 'pure' : 'standard';
+  if (raw === 'pure' || raw === 'no_powerups') return 'pure';
+  if (raw === 'magazine' || raw === 'mag' || raw === 'tactical_mag') return 'magazine';
+  return 'standard';
 }
 
 function isModePowerupsOn(mode) {
   return normalizeLadderMode(mode) !== 'pure';
+}
+
+function isModeMagazineOn(mode) {
+  return normalizeLadderMode(mode) === 'magazine';
+}
+
+function formatBrandModel(aiBrand, aiModel, fallbackBase = 'Claude') {
+  const b = String(aiBrand || '').replace(/[\u0000-\u001F\u007F<>]/g, '').trim().slice(0, 28);
+  const m = String(aiModel || '').replace(/[\u0000-\u001F\u007F<>]/g, '').trim().slice(0, 36);
+  if (b) {
+    if (b === '纯手写' || !m || m.toLowerCase() === b.toLowerCase()) return { aiBrand: b, aiModel: b === '纯手写' ? '' : m, baseModel: b };
+    return { aiBrand: b, aiModel: m, baseModel: `${b} · ${m}`.slice(0, 48) };
+  }
+  const clean = sanitizeBaseModel(fallbackBase);
+  return { aiBrand: '', aiModel: '', baseModel: clean };
 }
 
 const FABLE_V2_PATH = [
@@ -122,6 +141,9 @@ class LadderManager {
     this.recordsDir = path.join(this.dataDir, 'records');
     this.codesPureDir = path.join(this.dataDir, 'codes_pure');
     this.recordsPureDir = path.join(this.dataDir, 'records_pure');
+    this.codesMagDir = path.join(this.dataDir, 'codes_mag');
+    this.recordsMagDir = path.join(this.dataDir, 'records_mag');
+    this.tapesDir = path.join(this.dataDir, 'tapes');
     this.stateFile = path.join(this.dataDir, 'state.json');
 
     this.passcodeStore = opts.passcodeStore || null;
@@ -142,8 +164,12 @@ class LadderManager {
     fs.mkdirSync(this.recordsDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.codesPureDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.recordsPureDir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(this.codesMagDir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(this.recordsMagDir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(this.tapesDir, { recursive: true, mode: 0o700 });
 
     this.state = this._loadState();
+    this.replayWireCache = new Map(); // `${challengeId}:${fps}` -> { gzBuf, etag }
     this.jobs = new Map(); // jobId -> job state (evicted after 30 min)
     this.queue = [];
     this.processing = false;
@@ -169,15 +195,18 @@ class LadderManager {
     return {
       mode: norm,
       powerupsOn: isModePowerupsOn(norm),
+      magazineOn: isModeMagazineOn(norm),
       ladderOrder: [],
       gatekeeper: this._emptyGatekeeper(),
       stats: {},
     };
   }
 
-  _emptyPlayerTrackStats(baseModel = 'Claude') {
+  _emptyPlayerTrackStats(baseModel = 'Claude', aiBrand = '', aiModel = '') {
     return {
       baseModel: sanitizeBaseModel(baseModel),
+      aiBrand: String(aiBrand || '').slice(0, 28),
+      aiModel: String(aiModel || '').slice(0, 36),
       wins: 0,
       totalMatches: 0,
       defenseWins: 0,
@@ -198,6 +227,8 @@ class LadderManager {
     const winsFromHist = history.filter(entry => entry.defended).length;
     return {
       baseModel: sanitizeBaseModel(src.baseModel || fallbackModel),
+      aiBrand: typeof src.aiBrand === 'string' ? src.aiBrand.slice(0, 28) : '',
+      aiModel: typeof src.aiModel === 'string' ? src.aiModel.slice(0, 36) : '',
       wins: Number(src.wins) || 0,
       totalMatches: Number(src.totalMatches) || 0,
       defenseWins: Number(src.defenseWins ?? winsFromHist) || 0,
@@ -231,14 +262,16 @@ class LadderManager {
   _emptyState() {
     const standard = this._emptyTrack('standard');
     const pure = this._emptyTrack('pure');
+    const magazine = this._emptyTrack('magazine');
     return {
-      version: 2,
+      version: 3,
       updatedAt: new Date().toISOString(),
       ladderOrder: standard.ladderOrder,
       gatekeeper: standard.gatekeeper,
       tracks: {
         standard,
         pure,
+        magazine,
       },
       players: {},
     };
@@ -273,11 +306,13 @@ class LadderManager {
 
       let standardTrack;
       let pureTrack;
+      let magazineTrack;
       if (parsed && parsed.tracks && typeof parsed.tracks === 'object' && parsed.tracks.standard) {
         standardTrack = buildTrackFromSaved('standard', parsed.tracks.standard);
         pureTrack = buildTrackFromSaved('pure', parsed.tracks.pure || {});
+        magazineTrack = buildTrackFromSaved('magazine', parsed.tracks.magazine || {});
       } else {
-        // Lossless upgrade from online v1 state.json -> v2 tracks.standard + fresh tracks.pure
+        // Lossless upgrade from online v1 state.json -> tracks.standard + fresh tracks.pure & tracks.magazine
         standardTrack = this._emptyTrack('standard');
         standardTrack.gatekeeper = this._normalizeGatekeeper(parsed?.gatekeeper);
         for (const [pid, p] of Object.entries(players)) {
@@ -288,16 +323,18 @@ class LadderManager {
           ? parsed.ladderOrder.filter(id => players[id] && !players[id].banned && standardTrack.stats[id]?.ranked)
           : [];
         pureTrack = this._emptyTrack('pure');
+        magazineTrack = this._emptyTrack('magazine');
       }
 
       const state = {
-        version: 2,
+        version: 3,
         updatedAt: parsed.updatedAt || base.updatedAt,
         ladderOrder: standardTrack.ladderOrder,
         gatekeeper: standardTrack.gatekeeper,
         tracks: {
           standard: standardTrack,
           pure: pureTrack,
+          magazine: magazineTrack,
         },
         players,
       };
@@ -353,13 +390,75 @@ class LadderManager {
   }
 
   _codePath(playerId, mode = 'standard') {
-    const dir = normalizeLadderMode(mode) === 'pure' ? this.codesPureDir : this.codesDir;
+    const norm = normalizeLadderMode(mode);
+    const dir = norm === 'pure' ? this.codesPureDir : norm === 'magazine' ? this.codesMagDir : this.codesDir;
     return path.join(dir, `${playerId}.js`);
   }
 
   _recordPath(playerId, mode = 'standard') {
-    const dir = normalizeLadderMode(mode) === 'pure' ? this.recordsPureDir : this.recordsDir;
+    const norm = normalizeLadderMode(mode);
+    const dir = norm === 'pure' ? this.recordsPureDir : norm === 'magazine' ? this.recordsMagDir : this.recordsDir;
     return path.join(dir, `${playerId}.json.gz`);
+  }
+
+  _tapeArchivePath(challengeId) {
+    const clean = String(challengeId || '').replace(/[^A-Za-z0-9_-]/g, '');
+    return path.join(this.tapesDir, `${clean}.tape.json.gz`);
+  }
+
+  _pruneTapeArchives() {
+    try {
+      const files = fs.readdirSync(this.tapesDir)
+        .filter(f => f.endsWith('.tape.json.gz'))
+        .map(f => {
+          const full = path.join(this.tapesDir, f);
+          const st = fs.statSync(full);
+          return { full, mtimeMs: st.mtimeMs };
+        })
+        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+      const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      for (let i = 0; i < files.length; i++) {
+        if (i >= MAX_TAPE_ARCHIVES || now - files[i].mtimeMs > maxAgeMs) {
+          try { fs.unlinkSync(files[i].full); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  verifyPlayerToken(authToken) {
+    const p = this._findPlayerByAuthToken(authToken);
+    if (!p) return null;
+    return {
+      playerId: p.id,
+      nickname: p.nickname,
+      baseModel: p.baseModel,
+      aiBrand: p.aiBrand || '',
+      aiModel: p.aiModel || '',
+      skinUrl: p.skinUrl || null,
+    };
+  }
+
+  verifyPlayerPasscode(passcode) {
+    const p = this._findPlayerByPasscode(passcode);
+    if (!p || p.banned) return null;
+    return {
+      playerId: p.id,
+      nickname: p.nickname,
+      baseModel: p.baseModel,
+      aiBrand: p.aiBrand || '',
+      aiModel: p.aiModel || '',
+      skinUrl: p.skinUrl || null,
+    };
+  }
+
+  setPlayerSkin(authToken, skinUrl) {
+    const p = this._findPlayerByAuthToken(authToken);
+    if (!p) throw new Error('请先验证天梯身份口令后再保存战车涂装。');
+    p.skinUrl = skinUrl ? String(skinUrl).slice(0, 120) : null;
+    p.updatedAt = new Date().toISOString();
+    this._saveState();
+    return { playerId: p.id, nickname: p.nickname, skinUrl: p.skinUrl };
   }
 
   _findPlayerByAuthToken(authToken) {
@@ -396,10 +495,11 @@ class LadderManager {
     return authToken;
   }
 
-  authenticateOrRegister({ passcode, nickname, baseModel, mode = 'auto', ladderMode = 'standard' } = {}) {
+  authenticateOrRegister({ passcode, nickname, baseModel, aiBrand, aiModel, mode = 'auto', ladderMode = 'standard' } = {}) {
     const normTrackMode = normalizeLadderMode(ladderMode);
     const normPass = normalizeCode(passcode);
     const existingByPass = normPass ? this._findPlayerByPasscode(normPass) : null;
+    const decl = formatBrandModel(aiBrand, aiModel, baseModel || 'Claude');
 
     if (existingByPass) {
       if (existingByPass.banned) {
@@ -412,9 +512,15 @@ class LadderManager {
         }
       }
       const st = this._ensureTrackPlayerStats(normTrackMode, existingByPass);
-      if (baseModel && !st.ranked) {
-        st.baseModel = sanitizeBaseModel(baseModel);
-        if (!existingByPass.ranked) existingByPass.baseModel = st.baseModel;
+      if ((baseModel || aiBrand) && !st.ranked) {
+        st.baseModel = decl.baseModel;
+        st.aiBrand = decl.aiBrand;
+        st.aiModel = decl.aiModel;
+        if (!existingByPass.ranked) {
+          existingByPass.baseModel = decl.baseModel;
+          existingByPass.aiBrand = decl.aiBrand;
+          existingByPass.aiModel = decl.aiModel;
+        }
       }
       const authToken = this._issueSessionToken(existingByPass);
       return {
@@ -465,13 +571,14 @@ class LadderManager {
     const playerId = `lp_${crypto.randomBytes(8).toString('hex')}`;
     const authToken = crypto.randomBytes(24).toString('hex');
     const nowIso = new Date().toISOString();
-    const cleanModel = sanitizeBaseModel(baseModel);
-
     const player = {
       id: playerId,
       nickname: cleanNick,
       nicknameNorm,
-      baseModel: cleanModel,
+      baseModel: decl.baseModel,
+      aiBrand: decl.aiBrand,
+      aiModel: decl.aiModel,
+      skinUrl: null,
       passcodeHash: sha256Hex(`ladder_pass:${finalPassNorm}`),
       authTokenHash: sha256Hex(`ladder_tok:${authToken}`),
       wins: 0,
@@ -492,6 +599,7 @@ class LadderManager {
     this.state.players[playerId] = player;
     this._ensureTrackPlayerStats('standard', player);
     this._ensureTrackPlayerStats('pure', player);
+    this._ensureTrackPlayerStats('magazine', player);
     this._saveState();
 
     return {
@@ -566,7 +674,11 @@ class LadderManager {
       nickname: player.nickname,
       mode,
       powerupsOn: isModePowerupsOn(mode),
+      magazineOn: isModeMagazineOn(mode),
       baseModel: st.baseModel || player.baseModel,
+      aiBrand: st.aiBrand || player.aiBrand || '',
+      aiModel: st.aiModel || player.aiModel || '',
+      skinUrl: player.skinUrl || null,
       ranked: Boolean(st.ranked && rank != null),
       rank,
       wins: st.wins || 0,
@@ -592,6 +704,9 @@ class LadderManager {
         playerId: p.id,
         nickname: p.nickname,
         baseModel: st.baseModel || p.baseModel,
+        aiBrand: st.aiBrand || p.aiBrand || '',
+        aiModel: st.aiModel || p.aiModel || '',
+        skinUrl: p.skinUrl || null,
         wins: st.wins || 0,
         totalMatches: st.totalMatches || 0,
         ...this._serializeDefense(st),
@@ -607,11 +722,13 @@ class LadderManager {
     const standings = this._buildTrackStandings(mode);
     const stdList = mode === 'standard' ? standings : this._buildTrackStandings('standard');
     const pureList = mode === 'pure' ? standings : this._buildTrackStandings('pure');
+    const magList = mode === 'magazine' ? standings : this._buildTrackStandings('magazine');
     const toTop3 = arr => arr.slice(0, 3).map(s => ({
       rank: s.rank,
       playerId: s.playerId,
       nickname: s.nickname,
       baseModel: s.baseModel,
+      skinUrl: s.skinUrl || null,
       wins: s.wins,
       totalMatches: s.totalMatches,
     }));
@@ -619,11 +736,15 @@ class LadderManager {
     return {
       mode,
       powerupsOn: track.powerupsOn,
+      magazineOn: Boolean(track.magazineOn),
+      refereeOnline: !this.destroyed,
+      queueSize: this.queue.length + (this.processing ? 1 : 0),
       updatedAt: this.state.updatedAt,
       standings,
       tracksSummary: {
         standard: { rankedCount: stdList.length, top3: toTop3(stdList) },
         pure: { rankedCount: pureList.length, top3: toTop3(pureList) },
+        magazine: { rankedCount: magList.length, top3: toTop3(magList) },
       },
       gatekeeper: {
         id: GATEKEEPER_ID,
@@ -638,6 +759,7 @@ class LadderManager {
       rules: {
         mode,
         powerupsOn: track.powerupsOn,
+        magazineOn: Boolean(track.magazineOn),
         pairsCount: this.pairsCount,
         maxGames: this.maxGames,
         earlyStopWins: this.earlyStopThreshold,
@@ -651,7 +773,7 @@ class LadderManager {
   _runWorkerOnce(type, payload, onProgress = null, hardTimeoutMs = 95_000) {
     return new Promise((resolve, reject) => {
       if (this.destroyed) return reject(new Error('服务正在关闭'));
-      const worker = new Worker(WORKER_PATH);
+      const worker = new Worker(WORKER_PATH, { resourceLimits: WORKER_LIMITS });
       this.activeWorker = worker;
       let settled = false;
       const timer = setTimeout(() => {
@@ -695,6 +817,7 @@ class LadderManager {
     let issuedPasscode = null;
     const ladderMode = normalizeLadderMode(body.ladderMode || body.mode);
     const powerupsOn = isModePowerupsOn(ladderMode);
+    const magazineOn = isModeMagazineOn(ladderMode);
 
     const code = typeof body.code === 'string' ? body.code : '';
     if (code.trim().length < 10) {
@@ -705,14 +828,19 @@ class LadderManager {
     }
 
     const existingStats = player ? this._getTrack(ladderMode).stats[player.id] : null;
-    const baseModel = sanitizeBaseModel(body.baseModel || existingStats?.baseModel || player?.baseModel || 'Claude');
+    const decl = formatBrandModel(
+      body.aiBrand,
+      body.aiModel,
+      body.baseModel || existingStats?.baseModel || player?.baseModel || 'Claude'
+    );
+    const baseModel = decl.baseModel;
     const targetId = String(body.targetId || '').trim();
     if (!targetId) {
       throw new Error('未指定挑战目标。');
     }
 
     // Run 3-second maze preflight BEFORE registering/consuming any one-time passcode!
-    const preflight = await this._runWorkerOnce('preflight', { code, powerupsOn }, null, 20_000);
+    const preflight = await this._runWorkerOnce('preflight', { code, powerupsOn, magazineOn }, null, 25_000);
     if (!preflight || !preflight.ok) {
       throw new Error(`代码未通过 3 秒迷宫沙盒体检：${preflight?.error || '未知错误'}`);
     }
@@ -723,6 +851,8 @@ class LadderManager {
         passcode: body.passcode,
         nickname: body.nickname,
         baseModel,
+        aiBrand: decl.aiBrand,
+        aiModel: decl.aiModel,
         mode: 'auto',
         ladderMode,
       });
@@ -753,12 +883,13 @@ class LadderManager {
     const track = this._getTrack(ladderMode);
     const myStats = this._ensureTrackPlayerStats(ladderMode, player);
     const myRank = this._getRankOf(player.id, ladderMode);
-    const trackLabel = ladderMode === 'pure' ? '无道具纯主炮榜' : '标准道具榜';
+    const trackLabel = ladderMode === 'pure' ? '无道具纯主炮榜' : ladderMode === 'magazine' ? '战术有限弹仓榜' : '标准道具榜';
     let challengeType = '';
     let defenderId = '';
     let defenderNickname = '';
     let defenderDisplayTank = '';
     let defenderBaseModel = '';
+    let defenderSkinUrl = null;
     let defenderCode = '';
 
     if (myRank == null) {
@@ -785,6 +916,7 @@ class LadderManager {
       defenderNickname = player.nickname;
       defenderDisplayTank = `${player.nickname} (原守擂)`;
       defenderBaseModel = myStats.baseModel || player.baseModel;
+      defenderSkinUrl = player.skinUrl || null;
       defenderCode = fs.readFileSync(savedPath, 'utf8');
     } else {
       if (targetId === GATEKEEPER_ID) {
@@ -808,6 +940,7 @@ class LadderManager {
       defenderNickname = targetPlayer.nickname;
       defenderDisplayTank = targetPlayer.nickname;
       defenderBaseModel = targetStats.baseModel || targetPlayer.baseModel;
+      defenderSkinUrl = targetPlayer.skinUrl || null;
       defenderCode = fs.readFileSync(savedPath, 'utf8');
     }
 
@@ -829,20 +962,27 @@ class LadderManager {
       error: null,
       ladderMode,
       powerupsOn,
+      magazineOn,
       playerId: player.id,
       challengerNickname: player.nickname,
       challengerBaseModel: baseModel,
+      challengerAiBrand: decl.aiBrand,
+      challengerAiModel: decl.aiModel,
+      challengerSkinUrl: player.skinUrl || null,
       challengerCode: code,
       challengerCodeHash: codeHash,
       challengerPreflight: {
         avgMs: preflight.avgMs,
         maxMs: preflight.maxMs,
+        qjsAvgMs: preflight.qjsAvgMs || 0,
+        qjsPeakMemoryKb: preflight.qjsPeakMemoryKb || 0,
         codeLines: preflight.codeLines,
       },
       defenderId,
       defenderNickname,
       defenderDisplayTank,
       defenderBaseModel,
+      defenderSkinUrl,
       defenderCode,
       challengeType,
       rankBefore: myRank,
@@ -899,6 +1039,7 @@ class LadderManager {
       error: job.error,
       ladderMode,
       powerupsOn: job.powerupsOn !== false,
+      magazineOn: Boolean(job.magazineOn),
       challengeType: job.challengeType,
       challengerNickname: job.challengerNickname,
       challengerBaseModel: job.challengerBaseModel,
@@ -991,6 +1132,9 @@ class LadderManager {
           seatId: 1,
           tankName: job.challengerNickname,
           baseModel: job.challengerBaseModel,
+          aiBrand: job.challengerAiBrand || '',
+          aiModel: job.challengerAiModel || '',
+          skinUrl: job.challengerSkinUrl || null,
           version: 1,
           code: job.challengerCode,
         };
@@ -998,6 +1142,7 @@ class LadderManager {
           seatId: 2,
           tankName: job.defenderDisplayTank,
           baseModel: job.defenderBaseModel,
+          skinUrl: job.defenderSkinUrl || null,
           version: 1,
           code: job.defenderCode,
         };
@@ -1011,6 +1156,8 @@ class LadderManager {
             roundNo: 1,
             gameNo,
             powerupsOn: job.powerupsOn !== false,
+            magazineOn: Boolean(job.magazineOn),
+            dynamicZoneOn: true,
             roundWeight: 1.0,
             maxGameSec: this.maxGameSec,
             mapSize: this.mapSize,
@@ -1052,14 +1199,16 @@ class LadderManager {
           rosterColors: fixedSeatColors,
           maxGameSec: this.maxGameSec,
           powerupsOn: job.powerupsOn !== false,
+          magazineOn: Boolean(job.magazineOn),
+          dynamicZoneOn: true,
           ladderMode: job.ladderMode || 'standard',
           durationSec: gameResult.durationSec,
           timedOut: gameResult.timedOut,
           winnerId: gameResult.winnerId,
           roundWeight: 1.0,
           players: [
-            { seatId: 1, nickname: job.challengerNickname, tankName: job.challengerNickname, baseModel: job.challengerBaseModel, version: 1 },
-            { seatId: 2, nickname: job.defenderNickname, tankName: job.defenderDisplayTank, baseModel: job.defenderBaseModel, version: 1 },
+            { seatId: 1, nickname: job.challengerNickname, tankName: job.challengerNickname, baseModel: job.challengerBaseModel, skinUrl: job.challengerSkinUrl || null, version: 1 },
+            { seatId: 2, nickname: job.defenderNickname, tankName: job.defenderDisplayTank, baseModel: job.defenderBaseModel, skinUrl: job.defenderSkinUrl || null, version: 1 },
           ],
         };
 
@@ -1117,6 +1266,12 @@ class LadderManager {
         challengerStats.wins = (challengerStats.wins || 0) + 1;
         challengerStats.baseModel = job.challengerBaseModel;
         challenger.baseModel = job.challengerBaseModel;
+        if (job.challengerAiBrand) {
+          challengerStats.aiBrand = job.challengerAiBrand;
+          challengerStats.aiModel = job.challengerAiModel;
+          challenger.aiBrand = job.challengerAiBrand;
+          challenger.aiModel = job.challengerAiModel;
+        }
         challengerStats.ranked = true;
         challengerStats.lastFailedKey = '';
         writeAtomic(this._codePath(challenger.id, ladderMode), job.challengerCode);
@@ -1140,6 +1295,12 @@ class LadderManager {
         challengerStats.wins = (challengerStats.wins || 0) + 1;
         challengerStats.baseModel = job.challengerBaseModel;
         challenger.baseModel = job.challengerBaseModel;
+        if (job.challengerAiBrand) {
+          challengerStats.aiBrand = job.challengerAiBrand;
+          challengerStats.aiModel = job.challengerAiModel;
+          challenger.aiBrand = job.challengerAiBrand;
+          challenger.aiModel = job.challengerAiModel;
+        }
         challengerStats.lastFailedKey = '';
         writeAtomic(this._codePath(challenger.id, ladderMode), job.challengerCode);
 
@@ -1166,6 +1327,12 @@ class LadderManager {
       if (succeeded) {
         challengerStats.baseModel = job.challengerBaseModel;
         challenger.baseModel = job.challengerBaseModel;
+        if (job.challengerAiBrand) {
+          challengerStats.aiBrand = job.challengerAiBrand;
+          challengerStats.aiModel = job.challengerAiModel;
+          challenger.aiBrand = job.challengerAiBrand;
+          challenger.aiModel = job.challengerAiModel;
+        }
         challengerStats.lastFailedKey = '';
         writeAtomic(this._codePath(challenger.id, ladderMode), job.challengerCode);
       } else {
@@ -1222,6 +1389,7 @@ class LadderManager {
       challengeId: job.id,
       ladderMode,
       powerupsOn: job.powerupsOn !== false,
+      magazineOn: Boolean(job.magazineOn),
       finishedAt,
       challengeType: job.challengeType,
       challengerNickname: job.challengerNickname,
@@ -1256,8 +1424,100 @@ class LadderManager {
     const gzBuf = zlib.gzipSync(Buffer.from(JSON.stringify(recordBundle), 'utf8'), { level: 6 });
     writeAtomic(this._recordPath(challenger.id, ladderMode), gzBuf);
 
+    // Also persist ultra-compact Action Tape archive (~3-6 KB gzipped) so ANY historical defense/challenge entry can be replayed at 60 FPS!
+    const tapeArchive = {
+      format: 'ladder_tape_archive_v1',
+      ...challengeMeta,
+      tapes: rawDiagGames.map((g, idx) => ({
+        ...packedGames[idx],
+        pack: undefined,
+        header: packedGames[idx].pack.header,
+        actionTape: g.actionTape,
+      })),
+    };
+    writeAtomic(
+      this._tapeArchivePath(job.id),
+      zlib.gzipSync(Buffer.from(JSON.stringify(tapeArchive), 'utf8'), { level: 6 })
+    );
+    this._pruneTapeArchives();
+
     job.finishedAt = finishedAt;
     job.status = 'done';
+  }
+
+  async getHistoricalReplayWire(challengeId, opts = {}) {
+    const cleanId = String(challengeId || '').replace(/[^A-Za-z0-9_-]/g, '');
+    if (!cleanId) return null;
+    const targetFps = opts.fps === 15 ? 15 : 60;
+    const stride = targetFps === 60 ? 1 : 4;
+    const cacheKey = `${cleanId}:${targetFps}`;
+    if (this.replayWireCache.has(cacheKey)) {
+      return this.replayWireCache.get(cacheKey);
+    }
+    const tapePath = this._tapeArchivePath(cleanId);
+    if (!fs.existsSync(tapePath)) return null;
+    const archive = JSON.parse(zlib.gunzipSync(fs.readFileSync(tapePath)).toString('utf8'));
+    const games = [];
+    for (const item of archive.tapes || []) {
+      const replayed = await this._runWorkerOnce(
+        'replayTape',
+        { tapeDoc: item.actionTape, opts: { frameStride: stride } },
+        null,
+        30_000
+      );
+      const pack = packGameForClient(item.header, replayed, targetFps);
+      games.push({
+        gameNo: item.gameNo,
+        pairNo: item.pairNo,
+        swapped: item.swapped,
+        seed: item.seed,
+        cols: item.cols,
+        rows: item.rows,
+        durationSec: item.durationSec,
+        timedOut: item.timedOut,
+        overtime: item.overtime,
+        winnerId: item.winnerId,
+        winnerSide: item.winnerSide,
+        killFeed: item.killFeed,
+        standings: item.standings,
+        pack,
+      });
+    }
+    const bundle = {
+      format: 'ladder_challenge_record_v1',
+      replayFps: targetFps,
+      reconstructedFromTape: true,
+      challengeId: archive.challengeId,
+      ladderMode: archive.ladderMode,
+      powerupsOn: archive.powerupsOn,
+      magazineOn: Boolean(archive.magazineOn),
+      finishedAt: archive.finishedAt,
+      challengeType: archive.challengeType,
+      challengerNickname: archive.challengerNickname,
+      challengerBaseModel: archive.challengerBaseModel,
+      defenderId: archive.defenderId,
+      defenderNickname: archive.defenderNickname,
+      defenderDisplayTank: archive.defenderDisplayTank,
+      defenderBaseModel: archive.defenderBaseModel,
+      succeeded: archive.succeeded,
+      challengerWins: archive.challengerWins,
+      defenderWins: archive.defenderWins,
+      draws: archive.draws,
+      totalPlayed: games.length,
+      maxGames: archive.maxGames,
+      earlyStopped: archive.earlyStopped,
+      rankBefore: archive.rankBefore,
+      rankAfter: archive.rankAfter,
+      games,
+    };
+    const gzBuf = zlib.gzipSync(Buffer.from(JSON.stringify(bundle), 'utf8'), { level: 6 });
+    const wire = { gzBuf, etag: `"ltape-${cleanId}-${targetFps}"`, challengeId: cleanId };
+    if (this.replayWireCache.size >= 16) {
+      const oldest = this.replayWireCache.keys().next().value;
+      this.replayWireCache.delete(oldest);
+    }
+    this.replayWireCache.set(cacheKey, wire);
+    return wire;
   }
 
   getLatestRecordWire(authToken, modeRaw = 'standard') {
@@ -1296,4 +1556,7 @@ module.exports = {
   GATEKEEPER_ID,
   LADDER_MODES,
   normalizeLadderMode,
+  isModePowerupsOn,
+  isModeMagazineOn,
+  formatBrandModel,
 };

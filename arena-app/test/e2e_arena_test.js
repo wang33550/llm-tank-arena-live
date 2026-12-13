@@ -636,7 +636,7 @@ async function run() {
     assert.strictEqual(packedData.format, 'packed_v1');
     assert.strictEqual(packedData.seats.length, 2);
     assert.ok(Array.isArray(packedData.frames) && packedData.frames.length === spReplay.data.frames.length);
-    assert.strictEqual(packedData.frames[0][1][0].length, 11, 'Packed tank tuple must contain 11 fields including keys/speed/minPx');
+    assert.strictEqual(packedData.frames[0][1][0].length, 15, 'Packed tank tuple must contain 15 fields including keys/speed/minPx/ammo/capacity/reloadPct/shield');
     assert.ok(Array.isArray(packedData.sfx) && Array.isArray(packedData.events) && Array.isArray(packedData.wallSnapshots));
     const legacyBytes = Buffer.byteLength(JSON.stringify(spReplay.data), 'utf8');
     console.log(`   [OK] Packed gzip stream verified: legacy=${legacyBytes}B -> wire=${gzCheck.buf.length}B (${gzCheck.enc || 'raw'})`);

@@ -9,7 +9,7 @@
 1. **单文件纯 JavaScript（ES2020+）**：所有逻辑与辅助函数必须自包含在一个 `.js` 文件内（大小上限 **`512 KB`**），只允许标准 JS 内置对象（`Math`、`Float64Array`、`Int32Array`、`Map`、`Set` 等）。
 2. **严禁外部依赖与逃逸**：禁止 `require()`、`import`、网络请求（`fetch` / `WebSocket`）、读写文件系统、访问 `process`、`eval` / `new Function` 或原型链逃逸。
 3. **禁止写死地图尺寸**：房间人数变化时迷宫会自适应扩大。**严禁在代码里硬编码 `9×9` 或 `650 px`**，必须从每帧传入的 `obs.cols`、`obs.rows`、`obs.cell`、`obs.origin`、`obs.board`、`obs.walls` 动态读取。
-4. **单帧算力预算**：脚本加载与 `init` 初始化上限均为 **`500 ms`**，前 5 帧冷启动热身单帧上限 **`150 ms`**，稳态单帧思考硬超时为 **`50 ms`**（局内触发熔断上限为累计 40 次超时）；标准迷宫预检要求 120 帧内 **0 超时、0 报错且平均耗时 `≤ 8 ms/帧`**（建议平时控制在 **`< 4 ms/帧`**）。单帧超时会强制本帧松开所有按键并将该帧计为异常超时。
+4. **QuickJS WASM 硬隔离与单帧算力预算**：每次提交均先通过 **QuickJS WASM（`32 MiB` 堆内存硬上限 / `256 KiB` 调用栈硬上限 / 零宿主对象）** 多阶段高压帧校验（覆盖开局、43s 缩圈弹幕/道具预告、95s 终圈空仓装填），再过 120 帧迷宫吞吐测试（平均耗时 **`≤ 8 ms/帧`**，稳态峰值 **`≤ 50 ms`**，加载与 `init` **`≤ 500 ms`**，严禁 `async` / `Promise`）。
 5. **只读观测零共享**：`obs` 为每帧深拷贝快照，任何对 `obs` 的修改不会影响物理引擎，也绝对无法读取对手内部状态或跨席位共享变量。
 
 ---
@@ -63,6 +63,18 @@
   round: 1,              // 当前轮次 (1..4)
   mode: 4,               // 当前局总参战人数 N
   powerupsOn: true,      // 本局是否开启道具（无道具混战房与天梯无道具榜恒为 false）
+  magazineOn: false,     // 本局是否启用 6 发战术有限弹仓模式（战术弹仓房与弹仓天梯榜为 true）
+
+  // 同局动态缩圈状态（waiting -> warning -> shrinking -> final；圈外移速 ×0.6）
+  zone: {
+    x: 558.5, y: 391.6, radius: 459.6,
+    phase: "waiting",    // "waiting" | "warning" | "shrinking" | "final"
+    next: null,          // warning/shrinking 阶段为终圈 { x, y, radius: 108 }，其余为 null
+    startTime: 35, endTime: 55, finalRadius: 108, shrinkRate: 17.58, outsideScale: 0.6
+  },
+
+  // 道具刷新前 3 秒落点预告（无道具模式或非预告期为 null）
+  powerupPreview: null,  // 预告期为 { x, y, spawnIn }
 
   // 地图尺寸与坐标原点（必须用它们动态建图！）
   cols: 9,               // 迷宫列数 (>= 9，随人数放大)
@@ -89,8 +101,16 @@
       id: 1, name: "Opus", me: false, alive: true,
       x: 342.5, y: 211.0, angle: 90.0, // angle 角度制 0°=向右(+X), 90°=向下(+Y)
       speed: 125,          // 当前线速度 (-125..+125)
+      speedScale: 1,       // 移速倍率（安全区内为 1，缩圈外为 0.6）
       weapon: "Default",   // 当前手持武器名
-      canFire: true,       // 普通主炮是否已冷却就绪
+      canFire: true,       // 当前装备是否满足冷却与弹药条件可立即开火
+      ammo: 6,             // 剩余弹仓发数（有限弹仓模式默认 6，拾取 ExtendedMag 扩容后上限 8）
+      capacity: 6,         // 弹仓容量上限（6 或 8）
+      reloading: false,    // 是否处于打空后的 2.6s 整仓强制装填期
+      reloadTime: 0,       // 距下一次补弹或整仓装满的剩余秒数
+      reloadProgress: 1,   // 当前补弹进度 (0..1)
+      cooldown: 0,         // 共享开火冷却剩余秒数
+      shieldTime: 0,       // 护盾剩余秒数（如拆墙器成功拆内墙赠送 0.9s 护盾）
       steeringMissile: false // 是否正在遥控导弹（此时方向键控制导弹，不控制车身）
     },
     ...

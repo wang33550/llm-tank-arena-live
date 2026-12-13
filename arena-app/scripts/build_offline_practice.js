@@ -43,6 +43,9 @@ function mustReplace(src, re, replacement, label) {
 function patchGameSource(raw) {
   let src = raw.replace(/\r\n/g, '\n');
 
+  // 0) Sound hook for replay recording (the practice bridge stores each effect with its game time)
+  src = mustReplace(src, /function play\(name\) \{\n/, 'function play(name) {\n  if (typeof window !== \'undefined\' && window.__practiceSfx) window.__practiceSfx(name);\n', 'sfx hook');
+
   // 1) Support dynamic board sizes (9x9, 9x5, 11x9, 13x11) while keeping classic 9x9 ornate frame
   src = mustReplace(
     src,
@@ -1133,7 +1136,8 @@ function buildHtml() {
   const docsJson = loadEmbeddedDocs();
   const appScript = buildOfflineAppScript(docsJson);
   const arenaRenderer = escapeScriptContent(fs.readFileSync(path.join(ARENA_DIR, 'public', 'arena_canvas.js'), 'utf8').replace(/\r\n/g, '\n'));
-  const arenaBridge = escapeScriptContent(fs.readFileSync(path.join(__dirname, 'practice_arena_bridge.js'), 'utf8').replace(/\r\n/g, '\n'));
+  const replayExporter = escapeScriptContent(fs.readFileSync(path.join(ARENA_DIR, 'public', 'replay_exporter.js'), 'utf8').replace(/\r\n/g, '\n')).replace(/<!--/g, '<\\!--').replace(/<script/gi, '<\\u0073cript');
+const arenaBridge = escapeScriptContent(fs.readFileSync(path.join(__dirname, 'practice_arena_bridge.js'), 'utf8').replace(/\r\n/g, '\n'));
 
   return `<!doctype html>
 <html lang="zh-CN">
@@ -1281,7 +1285,9 @@ function buildHtml() {
     }
     .ps-veil > div { text-align: center; }
     .ps-veil small { display: block; margin-top: 6px; font-size: 12px; font-weight: 500; color: var(--muted); text-align: center; }
-    #psResults { position: fixed; inset: 0; z-index: 14; display: grid; place-items: center; background: rgba(10, 10, 11, 0.72); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+    .ps-rec-list { display: grid; gap: 6px; margin: 12px 0; max-height: 46vh; overflow-y: auto; }
+    .ps-rec-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 10px; background: var(--chip); border-radius: 8px; font-size: 13px; }
+    #psReplayPanel, #psResults { position: fixed; inset: 0; z-index: 14; display: grid; place-items: center; background: rgba(10, 10, 11, 0.72); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
     .ps-results-card { width: min(560px, 92vw); background: var(--panel); border: 1px solid var(--border); border-radius: 24px; padding: 24px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55); }
     .ps-results-card h2 { margin: 0 0 4px; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
     .ps-results-card table { width: 100%; border-collapse: collapse; margin: 16px 0 16px; font-size: 13px; }
@@ -1290,6 +1296,9 @@ function buildHtml() {
     .ps-results-card .num { font-variant-numeric: tabular-nums; }
     .ps-results-card .swatch { display: inline-block; vertical-align: -1px; margin-right: 4px; }
     .rank-medal { display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 8px; border-radius: 999px; font-weight: 700; font-size: 12px; background: var(--chip); }
+    .ps-replay-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+    .ps-replay-row.hidden { display: none; }
+    .ps-replay-row select { background: var(--chip); color: var(--text); border: 1px solid var(--border-strong); border-radius: 6px; padding: 5px 8px; font-size: 12px; max-width: 300px; }
     .ps-results-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
     @media (max-width: 960px) {
       #practiceStage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(320px, 62vh) auto; overflow-y: auto; }
@@ -1419,6 +1428,7 @@ function buildHtml() {
     <div class="nav-group">
       <button id="btnOpenSetup" class="btn-accent btn-xs" type="button">配置与自检 (Esc)</button>
       <button id="btnPauseToggle" class="btn-xs" type="button">暂停</button>
+      <button id="btnReplayMenu" class="btn-xs" type="button">保存回放</button>
       <button id="btnDecToggle" class="btn-xs" type="button">AI 决策 (V)</button>
       <button id="btnXRayToggle" class="btn-xs tgl" type="button">弹道透视</button>
       <div class="seg-mini" role="group" aria-label="播放速度">
@@ -1463,6 +1473,19 @@ function buildHtml() {
     </aside>
   </main>
 
+  <div id="psReplayPanel" class="hidden">
+    <div class="ps-results-card">
+      <h2>保存回放视频（带声音）</h2>
+      <div class="muted small">打开此面板时比赛会自动暂停；导出需实时播放一遍，请勿切换标签页。</div>
+      <div id="psReplayList" class="ps-rec-list"></div>
+      <div class="ps-replay-row"><span id="psReplayPanelMsg" class="muted small"></span></div>
+      <div class="ps-results-actions">
+        <button id="btnCancelExport" class="btn-xs hidden" type="button">取消导出</button>
+        <button id="btnCloseReplayPanel" class="btn-primary" type="button">关闭并继续</button>
+      </div>
+    </div>
+  </div>
+
   <div id="psResults" class="hidden">
     <div class="ps-results-card">
       <h2 id="psResultsTitle">比赛结束</h2>
@@ -1471,6 +1494,11 @@ function buildHtml() {
         <thead><tr><th>名次</th><th>坦克</th><th>胜局</th><th>击杀</th><th>阵亡</th></tr></thead>
         <tbody id="psResultsBody"></tbody>
       </table>
+      <div id="psReplayRow" class="ps-replay-row hidden">
+        <select id="psReplaySel"></select>
+        <button id="btnSaveReplay" class="btn-xs" type="button">保存回放视频</button>
+        <span id="psReplayMsg" class="muted small"></span>
+      </div>
       <div class="ps-results-actions">
         <button id="btnBackSetup" class="btn-xs" type="button">返回配置 (Esc)</button>
         <button id="btnRematch" class="btn-primary" type="button">再来一场 (Enter)</button>
@@ -1591,6 +1619,7 @@ ${embeddedAIs}
   </script>
   <script>
 ${arenaRenderer}
+${replayExporter}
 ${appScript}
 ${arenaBridge}
   </script>
