@@ -3105,6 +3105,20 @@
   if ($('btnReplayNextFrame')) $('btnReplayNextFrame').onclick = () => stepReplayByFrames(1);
 
   window.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if ($('docModal') && !$('docModal').classList.contains('hidden')) {
+        $('docModal').classList.add('hidden');
+        return;
+      }
+      if ($('skinModal') && !$('skinModal').classList.contains('hidden')) {
+        $('skinModal').classList.add('hidden');
+        return;
+      }
+      if ($('ladderModal') && !$('ladderModal').classList.contains('hidden') && !ladder.submitting) {
+        closeLadderModal();
+        return;
+      }
+    }
     if (!state.replayMode || $('viewMatch').classList.contains('hidden')) return;
     const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
@@ -3170,25 +3184,31 @@
   if ($('btnLoadingFastSettle')) $('btnLoadingFastSettle').onclick = () => fastSettleLiveSeries();
   if ($('btnLoadingExitLive')) $('btnLoadingExitLive').onclick = () => exitLiveSeriesBroadcast({ keepBackgroundPolling: true });
 
+  function cleanupDetachedReplay() {
+    if (!state.replayMode) return;
+    stopPlayerLoop();
+    resetOverlayBanner();
+    state.replayMode = false;
+    state.ladderReplay = false;
+    state.replayReturnView = '';
+    state.activeSeriesGames = null;
+    $('replayGameSelect')?.classList.add('hidden');
+    clearInterval(state.replayTimer);
+  }
+
   $('btnExitReplay').onclick = () => {
     if (state.liveSeries) {
       exitLiveSeriesBroadcast({ keepBackgroundPolling: true });
       return;
     }
-    stopPlayerLoop();
-    resetOverlayBanner();
-    state.replayMode = false;
-    state.activeSeriesGames = null;
-    $('replayGameSelect')?.classList.add('hidden');
-    clearInterval(state.replayTimer);
-    if (state.replayReturnView === 'viewFfaLadder') {
-      state.replayReturnView = '';
+    const retView = state.replayReturnView;
+    const wasLadder = state.ladderReplay;
+    cleanupDetachedReplay();
+    if (retView === 'viewFfaLadder') {
       showView('viewFfaLadder');
       return;
     }
-    if (state.ladderReplay) {
-      state.ladderReplay = false;
-      state.replayReturnView = '';
+    if (wasLadder) {
       showView('viewLadder');
       return;
     }
@@ -3698,7 +3718,6 @@
     if (!id) return;
     if (!ladder.expandedDefIds.delete(id)) ladder.expandedDefIds.add(id);
     const mobile = Boolean(button.closest('.ladder-mobile-sub'));
-    renderLadderLiveBanner(d.liveBroadcast || null, me);
     renderLadderStandings();
     const toggles = $('ladderTbody').querySelectorAll(mobile ? '.ladder-mobile-sub .btn-def-toggle' : '.col-def .btn-def-toggle');
     Array.from(toggles).find(toggle => toggle.dataset.defToggle === id)?.focus({ preventScroll: true });
@@ -3744,12 +3763,12 @@
     $('ladderNickWrap').classList.toggle('hidden', mode === 'recover');
     if (!ladder.target) {
       if (mode === 'recover') {
-        $('ladderModalTitle').textContent = '登录天梯赛（双榜通用）';
-        $('ladderModalTarget').textContent = '输入你注册专属昵称时使用的天梯口令即可登录，同一身份可同时征战「标准道具榜」与「无道具纯主炮榜」。';
+        $('ladderModalTitle').textContent = '登录天梯赛（全赛道通用）';
+        $('ladderModalTarget').textContent = '输入你注册专属昵称时使用的天梯口令即可登录，同一身份可通行 1v1 三赛道与九人混战三赛道。';
         $('btnLadderSubmit').textContent = '登录';
       } else {
-        $('ladderModalTitle').textContent = '注册天梯赛（双榜通用）';
-        $('ladderModalTarget').textContent = '输入天梯专用口令并设置唯一专属昵称（兼坦克名），一码通行道具榜与无道具榜，双榜排名与守擂代码各自独立。';
+        $('ladderModalTitle').textContent = '注册天梯赛（全赛道通用）';
+        $('ladderModalTarget').textContent = '输入天梯专用口令并设置唯一专属昵称（兼坦克名），一码通行 1v1 三赛道与九人混战三赛道，各赛道排名与守擂代码各自独立。';
         $('btnLadderSubmit').textContent = '注册并登录';
       }
     }
@@ -4342,6 +4361,9 @@
       if (state.liveSeries) {
         exitLiveSeriesBroadcast({ keepBackgroundPolling: true, suppressNav: true });
       }
+      if (state.replayMode) {
+        cleanupDetachedReplay();
+      }
       if (b.dataset.nav === 'viewLadder') openLadderView();
       else if (b.dataset.nav === 'viewFfaLadder') openFfaLadderView();
       else if (b.dataset.nav === 'viewShowcase') openShowcaseView();
@@ -4365,12 +4387,32 @@
     'ffa-mag': '九人混战 · 战术有限弹仓榜',
   };
 
+  function renderFfaRulePills(curMode, maxGameSec = 75) {
+    const box = $('ffaRulePills');
+    if (!box) return;
+    const isPure = curMode === 'ffa-pure';
+    const isMag = curMode === 'ffa-mag';
+    const weaponPill = isMag
+      ? '<span class="meta-pill warn">6发有限弹仓 · 空仓2.6s装填</span>'
+      : isPure
+        ? '<span class="meta-pill pure">无道具 · 纯主炮硬核混战</span>'
+        : '<span class="meta-pill">随机道具 + 3秒落点预告</span>';
+    box.innerHTML = [
+      '<span class="meta-pill accent">9×9 迷宫 · 9 车同场</span>',
+      `<span class="meta-pill">${maxGameSec}s 混战</span>`,
+      weaponPill,
+      '<span class="meta-pill">逐局席位轮换 · 多人对比分 Elo</span>',
+      '<span id="ffaRefereePill" class="meta-pill ok">QuickJS 裁判在线</span>',
+    ].join('');
+  }
+
   function openFfaLadderView(mode = null) {
     if (mode && FFA_TITLES[mode]) ffa.mode = mode;
     document.querySelectorAll('#ffaTrackTabs [data-ffa-mode]').forEach(b => {
       b.classList.toggle('active', b.dataset.ffaMode === ffa.mode);
     });
     if ($('ffaBoardTitle')) $('ffaBoardTitle').textContent = FFA_TITLES[ffa.mode] || FFA_TITLES['ffa-plus'];
+    renderFfaRulePills(ffa.mode, ffa.data?.maxGameSec || 75);
     showView('viewFfaLadder');
     loadFfaLadder();
   }
@@ -4391,6 +4433,7 @@
     const d = ffa.data;
     if (!d) return;
     renderFfaLiveBanner(d.liveBroadcast || null, d.me || null);
+    renderFfaRulePills(d.mode || ffa.mode, d.maxGameSec || 75);
     if ($('ffaBoardTitle')) $('ffaBoardTitle').textContent = FFA_TITLES[d.mode] || FFA_TITLES['ffa-plus'];
     if ($('ffaAuthWrap')) $('ffaAuthWrap').classList.toggle('hidden', Boolean(d.me));
     if ($('ffaMyBadge')) {
@@ -4451,14 +4494,46 @@
   if ($('btnFfaRefresh')) $('btnFfaRefresh').onclick = () => loadFfaLadder();
   if ($('ffaSearchInput')) $('ffaSearchInput').oninput = () => renderFfaLadder();
   if ($('selFfaFilter')) $('selFfaFilter').onchange = () => renderFfaLadder();
+  async function onFfaFile(f) {
+    if (!f) return;
+    if (f.size > 256 * 1024) {
+      toast('策略不能超过 256 KB', true);
+      return;
+    }
+    ffa.fileCode = await f.text();
+    if ($('ffaFileLabel')) $('ffaFileLabel').textContent = `已选：${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
+  }
   if ($('ffaFileInput')) {
     $('ffaFileInput').onchange = async e => {
       const f = e.target.files?.[0];
-      if (!f) return;
-      if (f.size > 256 * 1024) return toast('策略不能超过 256 KB', true);
-      ffa.fileCode = await f.text();
-      $('ffaFileLabel').textContent = `已选：${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
+      await onFfaFile(f);
+      e.target.value = '';
     };
+  }
+  if ($('ffaDropZone')) {
+    const fdz = $('ffaDropZone');
+    fdz.ondragover = e => { e.preventDefault(); fdz.classList.add('dragover'); };
+    fdz.ondragleave = () => fdz.classList.remove('dragover');
+    fdz.ondrop = e => {
+      e.preventDefault();
+      fdz.classList.remove('dragover');
+      if (e.dataTransfer.files?.length) onFfaFile(e.dataTransfer.files[0]);
+    };
+  }
+  function syncBrandModelInput(brandSel, modelInp, defaultPlaceholder) {
+    if (!brandSel || !modelInp) return;
+    const isManual = brandSel.value === '纯手写';
+    modelInp.disabled = isManual;
+    if (isManual) modelInp.value = '';
+    modelInp.placeholder = isManual ? '纯手写免填型号' : defaultPlaceholder;
+  }
+  if ($('ffaAiBrand') && $('ffaAiModel')) {
+    $('ffaAiBrand').onchange = () => syncBrandModelInput($('ffaAiBrand'), $('ffaAiModel'), '例如：Opus 5.5');
+    syncBrandModelInput($('ffaAiBrand'), $('ffaAiModel'), '例如：Opus 5.5');
+  }
+  if ($('scAiBrand') && $('scAiModel')) {
+    $('scAiBrand').onchange = () => syncBrandModelInput($('scAiBrand'), $('scAiModel'), '例如：Opus 5.5 / 6.2 Astra');
+    syncBrandModelInput($('scAiBrand'), $('scAiModel'), '例如：Opus 5.5 / 6.2 Astra');
   }
 
   async function submitFfaSeries(reuseCurrent = false) {
@@ -5368,6 +5443,7 @@
   if ($('skinFileInput')) {
     $('skinFileInput').onchange = e => {
       const f = e.target.files?.[0];
+      e.target.value = '';
       if (!f) return;
       if (f.size > 4 * 1024 * 1024) return toast('源图片不能超过 4 MB', true);
       const url = URL.createObjectURL(f);
@@ -5606,7 +5682,11 @@
     syncModelInputs($('ladderBaseModel'), $('ladderModelVersion'), $('ladderModelVersionWrap'), $('ladderCustomModelWrap'));
   };
   syncModelInputs($('ladderBaseModel'), $('ladderModelVersion'), $('ladderModelVersionWrap'), $('ladderCustomModelWrap'));
-  $('ladderFileInput').onchange = e => onLadderFile(e.target.files[0]);
+  $('ladderFileInput').onchange = async e => {
+    const f = e.target.files?.[0];
+    await onLadderFile(f);
+    e.target.value = '';
+  };
   {
     const ldz = $('ladderDropZone');
     ldz.ondragover = e => { e.preventDefault(); ldz.classList.add('dragover'); };

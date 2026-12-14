@@ -523,6 +523,8 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline
 .meta-pill.accent { color: var(--text-1); }
 .meta-pill.ot { background: rgba(229, 83, 75, 0.14); border-color: transparent; color: #ee7a73; }
 .meta-pill.pure { background: rgba(240, 164, 58, 0.15); border-color: rgba(240, 164, 58, 0.3); color: var(--orange); font-weight: 600; }
+.meta-pill.warn { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.32); color: #7dd3fc; font-weight: 600; }
+.meta-pill.ok { background: rgba(94, 209, 106, 0.12); border-color: rgba(94, 209, 106, 0.28); color: var(--green); }
 
 .score-hi { color: var(--text-1); font-variant-numeric: tabular-nums; }
 
@@ -1761,5 +1763,34 @@ pre.code-view {
   justify-content: center;
   gap: 8px;
   margin-top: 6px;
+}
+
+@media (max-width: 640px) {
+  .ladder-track-tabs { border-radius: var(--radius-md); width: 100%; }
+  .ladder-track-tabs > button { flex: 1 1 auto; min-height: 32px; height: auto; padding: 5px 9px; font-size: 12px; }
+  .replay-scrub-bar {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 8px 10px;
+    border-radius: var(--radius-md);
+  }
+  .replay-scrub-bar input[type="range"] {
+    flex: 1 1 160px;
+    min-width: 140px;
+  }
+  .overlay-banner.is-finale {
+    position: relative;
+    bottom: auto;
+    left: auto;
+    transform: none;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 14px 12px;
+    gap: 8px;
+  }
+  .finale-title { font-size: 16px; }
+  .finale-sub { font-size: 12px; }
+  .finale-actions { width: 100%; }
 }
 

@@ -504,9 +504,10 @@
               <button type="button" data-ffa-mode="ffa-mag">战术弹仓混战</button>
             </div>
           </div>
-          <div class="lobby-meta-pills">
+          <div id="ffaRulePills" class="lobby-meta-pills">
             <span class="meta-pill accent">9×9 迷宫 · 9 车同场</span>
-            <span class="meta-pill">90s 混战 · 3秒道具落点预告</span>
+            <span class="meta-pill">75s 混战</span>
+            <span class="meta-pill">随机道具 + 3秒落点预告</span>
             <span class="meta-pill">逐局席位轮换 · 多人对比分 Elo</span>
             <span id="ffaRefereePill" class="meta-pill ok">QuickJS 裁判在线</span>
           </div>
@@ -598,9 +599,9 @@
                 <option value="18">18 局双轮深度赛（最多 ±36 分）</option>
               </select>
             </label>
-            <div class="drop-zone" style="margin:10px 0">
+            <div id="ffaDropZone" class="drop-zone" style="margin:10px 0">
               <label class="drop-zone-inner" for="ffaFileInput">
-                <strong id="ffaFileLabel">点击选择单文件 .js 策略（≤ 256 KB）</strong>
+                <strong id="ffaFileLabel">点击选择或拖拽单文件 .js 策略（≤ 256 KB）</strong>
                 <span class="muted small">QuickJS 32MB 隔离沙盒多阶段预检</span>
               </label>
               <input id="ffaFileInput" class="sr-file-input" type="file" accept=".js,.mjs,.txt" />

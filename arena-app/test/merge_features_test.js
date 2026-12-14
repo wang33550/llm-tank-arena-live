@@ -281,6 +281,35 @@ async function main() {
   assert.ok(cliRep.games[0].tape.length > 0);
   assert.ok(fs.statSync(htmlOut).size > 20_000);
   console.log('   ✓ practice_cli.js fixed-seed batch JSON + standalone 60fps HTML replay verified');
+
+  console.log('5) Frontend DOM ID & handler scope integrity...');
+  const vm = require('vm');
+  const pubDir = path.join(__dirname, '..', 'public');
+  for (const jsFile of ['skin_spec.js', 'arena_canvas.js', 'replay_exporter.js', 'app.js']) {
+    const src = fs.readFileSync(path.join(pubDir, jsFile), 'utf8');
+    new vm.Script(src, { filename: jsFile });
+  }
+  const indexHtml = fs.readFileSync(path.join(pubDir, 'index.html'), 'utf8');
+  const appJs = fs.readFileSync(path.join(pubDir, 'app.js'), 'utf8');
+  const htmlIds = new Set();
+  let idMatch;
+  const idRegex = /\bid=["']([^"']+)["']/g;
+  while ((idMatch = idRegex.exec(indexHtml))) {
+    assert.ok(!htmlIds.has(idMatch[1]), `Duplicate HTML id in index.html: ${idMatch[1]}`);
+    htmlIds.add(idMatch[1]);
+  }
+  const dynIds = new Set();
+  while ((idMatch = idRegex.exec(appJs))) dynIds.add(idMatch[1]);
+  const dollarRegex = /\$\(\s*['"]([^'"]+)['"]\s*\)/g;
+  while ((idMatch = dollarRegex.exec(appJs))) {
+    const refId = idMatch[1];
+    assert.ok(htmlIds.has(refId) || dynIds.has(refId), `Missing DOM id referenced via $('${refId}') in app.js`);
+  }
+  const tbodyClickSlice = appJs.slice(appJs.indexOf("$('ladderTbody').onclick"), appJs.indexOf('function onLadderChallengeClick'));
+  assert.ok(tbodyClickSlice.includes('renderLadderStandings()'), 'ladderTbody click must re-render standings on toggle');
+  assert.ok(!tbodyClickSlice.includes('d.liveBroadcast'), 'ladderTbody click must not reference out-of-scope d/me');
+  console.log('   ✓ Frontend JS syntax, DOM ID bindings, and defense-history expand handler verified');
+
   console.log('\nALL MERGED CO-CREATOR FEATURES PASSED!');
 }
 
