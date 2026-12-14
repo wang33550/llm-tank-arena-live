@@ -13,6 +13,8 @@ const WORKER_LIMITS = { maxOldGenerationSizeMb: 384, stackSizeMb: 4 };
 const FFA_MODES = ['ffa-plus', 'ffa-pure', 'ffa-mag'];
 const FFA_SIZE = 9;
 const MAX_FFA_HISTORY = 40;
+const FFA_LIVE_WIRE_TTL_MS = 10 * 60 * 1000;
+const MAX_FFA_LIVE_WIRE_JOBS = 4;
 
 function normalizeFfaMode(raw) {
   if (raw === 'ffa-pure' || raw === 'ffa' || raw === 'pure') return 'ffa-pure';
@@ -294,6 +296,13 @@ class FfaLadderManager {
     if (meInfo) {
       const myEntry = track.entries[meInfo.playerId] || null;
       const myRow = rows.find(r => r.id === meInfo.playerId);
+      let activeJob = null;
+      for (const j of this.jobs.values()) {
+        if (j.playerId === meInfo.playerId && (j.status === 'queued' || j.status === 'running')) {
+          activeJob = j;
+          break;
+        }
+      }
       me = {
         ...meInfo,
         active: Boolean(myEntry && myEntry.active),
@@ -304,6 +313,8 @@ class FfaLadderManager {
         games: myEntry?.games || 0,
         soloWins: myEntry?.soloWins || 0,
         recentDeltas: myEntry?.recentDeltas || [],
+        activeJobId: activeJob ? activeJob.id : null,
+        activeJobMode: activeJob ? activeJob.mode : null,
       };
     }
 
@@ -320,6 +331,7 @@ class FfaLadderManager {
         ...h,
         hasReplay: idx === 0 && Boolean(h.seriesId && fs.existsSync(this._tapePath(h.seriesId))),
       })),
+      liveBroadcast: this._getPublicLiveBroadcast(mode),
       me,
     };
   }
@@ -401,12 +413,20 @@ class FfaLadderManager {
       status: 'queued',
       error: null,
       createdAt: new Date().toISOString(),
+      startedAtMs: null,
       finishedAt: null,
       playerId: playerInfo.playerId,
       challengerNickname: playerInfo.nickname,
+      challengerBaseModel: decl.baseModel,
+      strategyName,
       currentRound: 0,
+      currentSimSec: 0,
+      rosterPreview: [],
+      gamesSummary: [],
+      gameWires: new Map(),
       settlement: null,
     };
+    this._cleanupOldJobs();
     this.jobs.set(jobId, job);
     this.queue.push(job);
     this._kickQueue();
@@ -420,17 +440,143 @@ class FfaLadderManager {
     };
   }
 
+  _pruneLiveJobWires() {
+    const now = Date.now();
+    const withWires = [];
+    for (const j of this.jobs.values()) {
+      if (!j.gameWires || j.gameWires.size === 0) continue;
+      if (j.status === 'done' || j.status === 'error') {
+        const finTs = Date.parse(j.finishedAt || j.createdAt) || 0;
+        if (now - finTs > FFA_LIVE_WIRE_TTL_MS) {
+          j.gameWires.clear();
+          continue;
+        }
+      }
+      withWires.push(j);
+    }
+    if (withWires.length > MAX_FFA_LIVE_WIRE_JOBS) {
+      const removable = withWires
+        .filter(j => j.status === 'done' || j.status === 'error')
+        .sort((a, b) => (a.startedAtMs || 0) - (b.startedAtMs || 0));
+      while (withWires.length > MAX_FFA_LIVE_WIRE_JOBS && removable.length > 0) {
+        const victim = removable.shift();
+        victim.gameWires.clear();
+        const idx = withWires.indexOf(victim);
+        if (idx !== -1) withWires.splice(idx, 1);
+      }
+    }
+  }
+
+  _cleanupOldJobs() {
+    const now = Date.now();
+    for (const [id, j] of this.jobs.entries()) {
+      if (j.status === 'done' || j.status === 'error') {
+        const ts = Date.parse(j.finishedAt || j.createdAt) || 0;
+        if (now - ts > 30 * 60 * 1000) {
+          if (j.gameWires) j.gameWires.clear();
+          this.jobs.delete(id);
+        }
+      }
+    }
+    this._pruneLiveJobWires();
+  }
+
+  getJobGameWire(jobId, gameNo) {
+    const cleanId = String(jobId || '').replace(/[^A-Za-z0-9_-]/g, '');
+    const gNo = Number(gameNo);
+    if (!cleanId || !Number.isInteger(gNo) || gNo < 1) return null;
+    const j = this.jobs.get(cleanId);
+    if (!j || !j.gameWires) return null;
+    return j.gameWires.get(gNo) || null;
+  }
+
+  _getPublicLiveBroadcast(preferredMode = 'ffa-plus') {
+    this._pruneLiveJobWires();
+    const now = Date.now();
+    const candidates = [];
+    for (const j of this.jobs.values()) {
+      if (!j || j.status === 'error') continue;
+      const startedAtMs = j.startedAtMs || Date.parse(j.createdAt) || now;
+      let isAiring = j.status === 'queued' || j.status === 'running';
+      if (!isAiring && j.status === 'done' && j.gameWires && j.gameWires.size > 0) {
+        const rawSec = (j.gamesSummary || []).reduce((acc, g) => acc + (Number(g.durationSec) || 35) + 1.8, 0);
+        const windowMs = Math.max(50_000, Math.min(240_000, Math.round(rawSec * 1000) + 6_000));
+        if (now <= startedAtMs + windowMs) isAiring = true;
+      }
+      if (!isAiring) continue;
+
+      const elapsedSec = Math.max(0, (now - startedAtMs) / 1000);
+      let cumSec = 0;
+      let airedGameNo = 1;
+      const summaries = j.gamesSummary || [];
+      if (summaries.length > 0) {
+        airedGameNo = summaries[summaries.length - 1].gameNo;
+        for (const g of summaries) {
+          const gDur = (Number(g.durationSec) || 35) + 1.6;
+          if (cumSec + gDur <= elapsedSec) {
+            cumSec += gDur;
+          } else {
+            airedGameNo = g.gameNo;
+            break;
+          }
+        }
+      } else if (j.currentRound > 0) {
+        airedGameNo = j.currentRound;
+      }
+
+      candidates.push({
+        jobId: j.id,
+        playerId: j.playerId,
+        mode: j.mode,
+        powerupsOn: j.powerupsOn,
+        magazineOn: j.magazineOn,
+        rounds: j.rounds,
+        airedGameNo,
+        challengerNickname: j.challengerNickname,
+        challengerBaseModel: j.challengerBaseModel || '',
+        strategyName: j.strategyName || '',
+        readyGamesCount: j.gameWires ? j.gameWires.size : 0,
+        startedAtMs,
+        serverNow: now,
+      });
+    }
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => {
+      const aMatch = a.mode === preferredMode ? 1 : 0;
+      const bMatch = b.mode === preferredMode ? 1 : 0;
+      if (aMatch !== bMatch) return bMatch - aMatch;
+      return b.startedAtMs - a.startedAtMs;
+    });
+    return candidates[0];
+  }
+
   serializeJob(jobId) {
     const j = this.jobs.get(jobId);
     if (!j) return null;
+    const qIdx = j.status === 'queued' ? this.queue.findIndex(x => x.id === jobId) : -1;
+    const now = Date.now();
     return {
       jobId: j.id,
       mode: j.mode,
+      powerupsOn: j.powerupsOn,
+      magazineOn: j.magazineOn,
+      maxGameSec: this.maxGameSec,
       rounds: j.rounds,
       currentRound: j.currentRound,
+      currentGameNo: j.currentRound,
+      currentSimSec: j.currentSimSec || 0,
+      queuePosition: qIdx >= 0 ? qIdx + 1 : 0,
       status: j.status,
       error: j.error,
+      startedAtMs: j.startedAtMs || Date.parse(j.createdAt) || now,
+      serverNow: now,
       challengerNickname: j.challengerNickname,
+      challengerBaseModel: j.challengerBaseModel || '',
+      strategyName: j.strategyName || '',
+      rosterPreview: j.rosterPreview || [],
+      gamesSummary: j.gamesSummary || [],
+      readyGamesCount: j.gameWires ? j.gameWires.size : 0,
+      hasLiveWires: Boolean(j.gameWires && j.gameWires.size > 0),
       settlement: j.settlement,
       finishedAt: j.finishedAt,
     };
@@ -500,9 +646,21 @@ class FfaLadderManager {
 
   async _executeSeries(job) {
     job.status = 'running';
+    job.startedAtMs = Date.now();
     const participants = this._selectParticipants(job.mode, job.playerId);
     // Assign fixed roster seatIds 1..9, then rotate spawn order each round!
     const roster = participants.map((p, idx) => ({ ...p, seatId: idx + 1 }));
+    job.rosterPreview = roster.map(p => ({
+      seatId: p.seatId,
+      id: p.id,
+      nickname: p.nickname,
+      tankName: p.nickname,
+      strategyName: p.strategyName || p.nickname,
+      baseModel: p.baseModel,
+      skinUrl: p.skinUrl || null,
+      startRating: p.startRating,
+      isBuiltin: Boolean(p.isBuiltin),
+    }));
     let order = [...roster];
     for (let i = order.length - 1; i > 0; i--) {
       const k = crypto.randomInt(i + 1);
@@ -511,31 +669,44 @@ class FfaLadderManager {
     const baseSeed = crypto.randomInt(10000, 2000000000);
     const roundOutcomes = [];
     const tapeItems = [];
+    const cumScores = Object.fromEntries(roster.map(p => [p.seatId, 0]));
 
     for (let r = 1; r <= job.rounds; r++) {
       if (this.destroyed) throw new Error('服务关闭');
       job.currentRound = r;
+      job.currentSimSec = 0;
       if (r > 1) order.push(order.shift());
       const seed = (baseSeed + Math.imul(r - 1, 0x9e3779b9)) >>> 0;
-      const gameRes = await this._runWorkerOnce('runGame', {
-        seed,
-        roundNo: 1,
-        gameNo: r,
-        powerupsOn: job.powerupsOn,
-        magazineOn: job.magazineOn,
-        overtimeOn: false,
-        maxGameSec: this.maxGameSec,
-        mapSize: '9x9',
-        frameStride: 4,
-        players: order.map(p => ({
-          seatId: p.seatId,
-          tankName: p.nickname,
-          baseModel: p.baseModel,
-          skinUrl: p.skinUrl || null,
-          version: 1,
-          code: p.code,
-        })),
-      });
+      const priorScores = { ...cumScores };
+      const gameRes = await this._runWorkerOnce(
+        'runGame',
+        {
+          seed,
+          roundNo: 1,
+          gameNo: r,
+          powerupsOn: job.powerupsOn,
+          magazineOn: job.magazineOn,
+          overtimeOn: false,
+          maxGameSec: this.maxGameSec,
+          mapSize: '9x9',
+          frameStride: 4,
+          players: order.map(p => ({
+            seatId: p.seatId,
+            tankName: p.nickname,
+            baseModel: p.baseModel,
+            skinUrl: p.skinUrl || null,
+            version: 1,
+            code: p.code,
+          })),
+        },
+        prog => {
+          job.currentSimSec = Number(prog.simSec) || 0;
+        }
+      );
+
+      for (const s of gameRes.standings || []) {
+        cumScores[s.seatId] = Number(((cumScores[s.seatId] || 0) + (Number(s.score) || 0)).toFixed(2));
+      }
 
       const stBySeat = new Map((gameRes.standings || []).map(s => [s.seatId, s]));
       const entries = roster.map(p => {
@@ -553,6 +724,64 @@ class FfaLadderManager {
         };
       });
       roundOutcomes.push({ round: r, seed, entries });
+      const header = {
+        roundNo: 1,
+        gameNo: r,
+        totalGames: job.rounds,
+        seed,
+        cols: gameRes.cols,
+        rows: gameRes.rows,
+        board: gameRes.board,
+        walls: gameRes.walls,
+        rosterColors: gameRes.rosterColors,
+        maxGameSec: this.maxGameSec,
+        powerupsOn: job.powerupsOn,
+        magazineOn: job.magazineOn,
+        ffaMode: job.mode,
+        durationSec: gameRes.durationSec,
+        timedOut: gameRes.timedOut,
+        winnerId: gameRes.winnerId,
+        roundWeight: 1.0,
+        priorScores,
+        players: order.map(p => ({
+          seatId: p.seatId,
+          nickname: p.nickname,
+          tankName: p.nickname,
+          baseModel: p.baseModel,
+          skinUrl: p.skinUrl || null,
+          version: 1,
+        })),
+      };
+      const winParticipant = !gameRes.timedOut && gameRes.winnerId
+        ? roster.find(p => p.seatId === gameRes.winnerId)
+        : null;
+      const summaryItem = {
+        gameNo: r,
+        seed,
+        cols: gameRes.cols,
+        rows: gameRes.rows,
+        durationSec: gameRes.durationSec,
+        timedOut: gameRes.timedOut,
+        winnerId: gameRes.winnerId,
+        winnerNickname: winParticipant ? winParticipant.nickname : '',
+        killFeed: gameRes.killFeed || [],
+        standings: gameRes.standings || [],
+      };
+      job.gamesSummary.push(summaryItem);
+      if (job.gameWires) {
+        const pack = packGameForClient(header, gameRes, 15);
+        const livePayload = {
+          ...summaryItem,
+          pack: { ...pack, actionTape: undefined },
+        };
+        const liveGz = zlib.gzipSync(Buffer.from(JSON.stringify(livePayload), 'utf8'), { level: 6 });
+        job.gameWires.set(r, {
+          gzBuf: liveGz,
+          etag: `"ffajob-${job.id}-g${r}"`,
+          gameNo: r,
+        });
+        this._pruneLiveJobWires();
+      }
       tapeItems.push({
         gameNo: r,
         seed,
@@ -561,31 +790,7 @@ class FfaLadderManager {
         winnerId: gameRes.winnerId,
         killFeed: gameRes.killFeed,
         standings: gameRes.standings,
-        header: {
-          roundNo: 1,
-          gameNo: r,
-          totalGames: job.rounds,
-          seed,
-          cols: gameRes.cols,
-          rows: gameRes.rows,
-          board: gameRes.board,
-          walls: gameRes.walls,
-          rosterColors: gameRes.rosterColors,
-          maxGameSec: this.maxGameSec,
-          powerupsOn: job.powerupsOn,
-          magazineOn: job.magazineOn,
-          durationSec: gameRes.durationSec,
-          timedOut: gameRes.timedOut,
-          winnerId: gameRes.winnerId,
-          players: order.map(p => ({
-            seatId: p.seatId,
-            nickname: p.nickname,
-            tankName: p.nickname,
-            baseModel: p.baseModel,
-            skinUrl: p.skinUrl || null,
-            version: 1,
-          })),
-        },
+        header,
         actionTape: gameRes.actionTape,
       });
     }

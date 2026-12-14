@@ -14,6 +14,8 @@ const DEFAULT_LADDER_DIR = path.join(__dirname, '..', 'data', 'ladder');
 const GATEKEEPER_ID = 'gatekeeper_fablev2';
 const MAX_DEFENSE_HISTORY = 50;
 const LADDER_MODES = ['standard', 'pure', 'magazine'];
+const LIVE_WIRE_TTL_MS = 10 * 60 * 1000;
+const MAX_LIVE_WIRE_JOBS = 6;
 const WORKER_LIMITS = { maxOldGenerationSizeMb: 384, stackSizeMb: 4 };
 
 function normalizeLadderMode(raw) {
@@ -777,6 +779,7 @@ class LadderManager {
         totalMatches: track.gatekeeper.totalMatches || 0,
         ...this._serializeDefense(track.gatekeeper),
       },
+      liveBroadcast: this._getPublicLiveBroadcast(mode),
       me: this._serializeMe(mePlayer, mode),
       rules: {
         mode,
@@ -979,6 +982,7 @@ class LadderManager {
     const job = {
       id: jobId,
       createdAt: new Date().toISOString(),
+      startedAtMs: null,
       finishedAt: null,
       status: 'queued', // 'queued' | 'running' | 'done' | 'error'
       error: null,
@@ -1021,6 +1025,7 @@ class LadderManager {
       earlyStopped: false,
       succeeded: false,
       gamesSummary: [],
+      gameWires: new Map(),
     };
 
     this._cleanupOldJobs();
@@ -1037,16 +1042,131 @@ class LadderManager {
     };
   }
 
+  _pruneLiveJobWires() {
+    const now = Date.now();
+    const withWires = [];
+    for (const job of this.jobs.values()) {
+      if (!job.gameWires || job.gameWires.size === 0) continue;
+      if (job.status === 'done' || job.status === 'error') {
+        const finTs = Date.parse(job.finishedAt || job.createdAt) || 0;
+        if (now - finTs > LIVE_WIRE_TTL_MS) {
+          job.gameWires.clear();
+          continue;
+        }
+      }
+      withWires.push(job);
+    }
+    if (withWires.length > MAX_LIVE_WIRE_JOBS) {
+      const removable = withWires
+        .filter(j => j.status === 'done' || j.status === 'error')
+        .sort((a, b) => (a.startedAtMs || 0) - (b.startedAtMs || 0));
+      while (withWires.length > MAX_LIVE_WIRE_JOBS && removable.length > 0) {
+        const victim = removable.shift();
+        victim.gameWires.clear();
+        const idx = withWires.indexOf(victim);
+        if (idx !== -1) withWires.splice(idx, 1);
+      }
+    }
+  }
+
   _cleanupOldJobs() {
     const now = Date.now();
     for (const [id, job] of this.jobs.entries()) {
       if (job.status === 'done' || job.status === 'error') {
         const ts = Date.parse(job.finishedAt || job.createdAt) || 0;
         if (now - ts > 30 * 60 * 1000) {
+          if (job.gameWires) job.gameWires.clear();
           this.jobs.delete(id);
         }
       }
     }
+    this._pruneLiveJobWires();
+  }
+
+  getJobGameWire(jobId, gameNo) {
+    const cleanId = String(jobId || '').replace(/[^A-Za-z0-9_-]/g, '');
+    const gNo = Number(gameNo);
+    if (!cleanId || !Number.isInteger(gNo) || gNo < 1) return null;
+    const job = this.jobs.get(cleanId);
+    if (!job || !job.gameWires) return null;
+    return job.gameWires.get(gNo) || null;
+  }
+
+  _getPublicLiveBroadcast(preferredMode = 'standard') {
+    this._pruneLiveJobWires();
+    const now = Date.now();
+    const candidates = [];
+    for (const job of this.jobs.values()) {
+      if (!job || job.status === 'error') continue;
+      const startedAtMs = job.startedAtMs || Date.parse(job.createdAt) || now;
+      let isAiring = job.status === 'queued' || job.status === 'running';
+      if (!isAiring && job.status === 'done' && job.gameWires && job.gameWires.size > 0) {
+        const rawSec = (job.gamesSummary || []).reduce((acc, g) => acc + (Number(g.durationSec) || 20) + 1.8, 0);
+        const windowMs = Math.max(45_000, Math.min(210_000, Math.round(rawSec * 1000) + 6_000));
+        if (now <= startedAtMs + windowMs) {
+          isAiring = true;
+        }
+      }
+      if (!isAiring) continue;
+
+      const elapsedSec = Math.max(0, (now - startedAtMs) / 1000);
+      let cumSec = 0;
+      let airedChallengerWins = 0;
+      let airedDefenderWins = 0;
+      let airedDraws = 0;
+      let airedGameNo = 1;
+      const summaries = job.gamesSummary || [];
+      if (summaries.length > 0) {
+        airedGameNo = summaries[summaries.length - 1].gameNo;
+        for (const g of summaries) {
+          const gDur = (Number(g.durationSec) || 20) + 1.6;
+          if (cumSec + gDur <= elapsedSec) {
+            cumSec += gDur;
+            if (g.winnerSide === 'challenger') airedChallengerWins += 1;
+            else if (g.winnerSide === 'defender') airedDefenderWins += 1;
+            else airedDraws += 1;
+          } else {
+            airedGameNo = g.gameNo;
+            break;
+          }
+        }
+      } else if (job.currentGameNo > 0) {
+        airedGameNo = job.currentGameNo;
+      }
+
+      candidates.push({
+        jobId: job.id,
+        playerId: job.playerId,
+        ladderMode: job.ladderMode || 'standard',
+        powerupsOn: job.powerupsOn !== false,
+        magazineOn: Boolean(job.magazineOn),
+        challengeType: job.challengeType,
+        challengerNickname: job.challengerNickname,
+        challengerBaseModel: job.challengerBaseModel,
+        challengerSkinUrl: job.challengerSkinUrl || null,
+        defenderId: job.defenderId,
+        defenderNickname: job.defenderNickname,
+        defenderDisplayTank: job.defenderDisplayTank,
+        defenderBaseModel: job.defenderBaseModel,
+        defenderSkinUrl: job.defenderSkinUrl || null,
+        airedGameNo,
+        maxGames: job.maxGames,
+        airedChallengerWins,
+        airedDefenderWins,
+        airedDraws,
+        readyGamesCount: job.gameWires ? job.gameWires.size : 0,
+        startedAtMs,
+        serverNow: now,
+      });
+    }
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => {
+      const aMatch = a.ladderMode === preferredMode ? 1 : 0;
+      const bMatch = b.ladderMode === preferredMode ? 1 : 0;
+      if (aMatch !== bMatch) return bMatch - aMatch;
+      return b.startedAtMs - a.startedAtMs;
+    });
+    return candidates[0];
   }
 
   serializeJob(jobId) {
@@ -1054,21 +1174,27 @@ class LadderManager {
     if (!job) return null;
     const qIdx = job.status === 'queued' ? this.queue.findIndex(j => j.id === jobId) : -1;
     const ladderMode = job.ladderMode || 'standard';
+    const now = Date.now();
     return {
       jobId: job.id,
       status: job.status,
       queuePosition: qIdx >= 0 ? qIdx + 1 : 0,
       error: job.error,
+      startedAtMs: job.startedAtMs || Date.parse(job.createdAt) || now,
+      serverNow: now,
       ladderMode,
       powerupsOn: job.powerupsOn !== false,
       magazineOn: Boolean(job.magazineOn),
       challengeType: job.challengeType,
       challengerNickname: job.challengerNickname,
       challengerBaseModel: job.challengerBaseModel,
+      challengerSkinUrl: job.challengerSkinUrl || null,
+      challengerPreflight: job.challengerPreflight || null,
       defenderId: job.defenderId,
       defenderNickname: job.defenderNickname,
       defenderDisplayTank: job.defenderDisplayTank,
       defenderBaseModel: job.defenderBaseModel,
+      defenderSkinUrl: job.defenderSkinUrl || null,
       currentGameNo: job.currentGameNo,
       currentPairNo: job.currentPairNo,
       currentSwapped: job.currentSwapped,
@@ -1083,6 +1209,8 @@ class LadderManager {
       rankBefore: job.rankBefore,
       rankAfter: job.rankAfter,
       gamesSummary: job.gamesSummary,
+      readyGamesCount: job.gameWires ? job.gameWires.size : 0,
+      hasLiveWires: Boolean(job.gameWires && job.gameWires.size > 0),
       ladder: job.status === 'done' ? this.getPublicState(null, ladderMode) : undefined,
     };
   }
@@ -1119,6 +1247,7 @@ class LadderManager {
 
   async _executeJob(job) {
     job.status = 'running';
+    job.startedAtMs = Date.now();
     const fixedSeatColors = {
       1: [98, 24, 34],  // Challenger: Crimson #fa3d57
       2: [20, 62, 100], // Defender: Electric Blue #339eff
@@ -1250,6 +1379,19 @@ class LadderManager {
         };
 
         job.gamesSummary.push(summaryItem);
+        if (job.gameWires) {
+          const livePayload = {
+            ...summaryItem,
+            pack: { ...pack, actionTape: undefined },
+          };
+          const liveGz = zlib.gzipSync(Buffer.from(JSON.stringify(livePayload), 'utf8'), { level: 6 });
+          job.gameWires.set(gameNo, {
+            gzBuf: liveGz,
+            etag: `"ljob-${job.id}-g${gameNo}"`,
+            gameNo,
+          });
+          this._pruneLiveJobWires();
+        }
         packedGames.push({ ...summaryItem, pack });
         rawDiagGames.push(gameResult);
 

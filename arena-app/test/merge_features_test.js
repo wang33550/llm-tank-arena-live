@@ -183,6 +183,18 @@ async function main() {
     assert.strictEqual(pureBoard.gatekeeper.defenseHistory.length, 2);
     assert.strictEqual(pureBoard.gatekeeper.defenseHistory[0].hasReplay, true);
     assert.strictEqual(pureBoard.gatekeeper.defenseHistory[1].hasReplay, false);
+    assert.ok(pureBoard.liveBroadcast && pureBoard.liveBroadcast.jobId === pureCh2.data.jobId, 'Active liveBroadcast banner must be exposed');
+    assert.strictEqual(pureBoard.liveBroadcast.succeeded, undefined, 'liveBroadcast must not leak final outcome');
+    const pureJob2 = (await req(`/api/ladder/jobs/${pureCh2.data.jobId}`)).data;
+    assert.strictEqual(pureJob2.hasLiveWires, true);
+    assert.strictEqual(pureJob2.readyGamesCount, pureJob2.gamesSummary.length);
+    assert.ok(pureJob2.readyGamesCount >= 2);
+    const liveG1 = await req(`/api/ladder/jobs/${pureCh2.data.jobId}/games/1`);
+    assert.strictEqual(liveG1.status, 200);
+    assert.strictEqual(liveG1.data.gameNo, 1);
+    assert.strictEqual(liveG1.data.pack.format, 'packed_v1');
+    assert.ok(Array.isArray(liveG1.data.pack.frames) && liveG1.data.pack.frames.length > 5);
+    assert.strictEqual(liveG1.data.pack.actionTape, undefined);
     const recStd = (await req(`/api/ladder/record?mode=standard&token=${tok}`)).data;
     const recPure = (await req(`/api/ladder/record?mode=pure&token=${tok}`)).data;
     const recMag = (await req(`/api/ladder/record?mode=magazine&token=${tok}`)).data;
@@ -232,6 +244,15 @@ async function main() {
     const ffaMagState = (await req('/api/ffa-ladder?mode=ffa-mag')).data;
     assert.strictEqual(ffaMagState.history[0].hasReplay, true);
     assert.strictEqual(ffaMagState.history[1].hasReplay, false);
+    assert.ok(ffaMagState.liveBroadcast && ffaMagState.liveBroadcast.jobId === ffaMagSub2.data.jobId, 'FFA liveBroadcast banner must be exposed');
+    const ffaJob2 = (await req(`/api/ffa-ladder/jobs/${ffaMagSub2.data.jobId}`)).data;
+    assert.strictEqual(ffaJob2.hasLiveWires, true);
+    assert.strictEqual(ffaJob2.readyGamesCount, 5);
+    assert.strictEqual(ffaJob2.rosterPreview.length, 9);
+    const ffaLiveG1 = await req(`/api/ffa-ladder/jobs/${ffaMagSub2.data.jobId}/games/1`);
+    assert.strictEqual(ffaLiveG1.status, 200);
+    assert.strictEqual(ffaLiveG1.data.pack.format, 'packed_v1');
+    assert.strictEqual(ffaLiveG1.data.pack.seats.length, 9);
     console.log('   ✓ 1v1 Magazine track, 9-Player FFA Elo, DIY Skins, Showcase & 60fps Tape Replays verified');
   } finally {
     wss.close();

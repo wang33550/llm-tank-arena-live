@@ -1666,3 +1666,100 @@ pre.code-view {
   .skin-editor-layout { grid-template-columns: 1fr; justify-items: center; }
   .input-compact, .select-compact { flex: 1 1 120px; min-width: 0; }
 }
+
+/* ══════════════════════ Live Ladder & FFA Series Broadcast ══════════════════════ */
+.live-watch-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(250, 61, 87, 0.42);
+  background: linear-gradient(90deg, rgba(250, 61, 87, 0.14) 0%, rgba(28, 28, 32, 0.92) 60%);
+}
+.live-watch-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  font-size: 13px;
+  color: var(--text-1);
+}
+.live-watch-score {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.ladder-job-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.loading-live-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: -6px;
+}
+.overlay-banner.is-finale {
+  pointer-events: auto;
+  bottom: 50%;
+  transform: translate(-50%, 50%);
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  min-width: min(460px, 90%);
+  max-width: min(560px, 94%);
+  padding: 20px 24px;
+  border-radius: var(--radius-lg, 16px);
+  border: 1px solid rgba(232, 245, 163, 0.45);
+  background: rgba(18, 19, 23, 0.95);
+  color: var(--text-1);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+  white-space: normal;
+}
+.overlay-banner.is-finale.is-lose {
+  border-color: rgba(240, 164, 58, 0.45);
+}
+.finale-eyebrow {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(232, 245, 163, 0.14);
+  color: var(--accent);
+}
+.overlay-banner.is-finale.is-lose .finale-eyebrow {
+  background: rgba(240, 164, 58, 0.16);
+  color: var(--orange);
+}
+.finale-title {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text-1);
+}
+.finale-sub {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.finale-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+

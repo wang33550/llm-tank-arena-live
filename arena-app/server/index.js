@@ -285,6 +285,13 @@ function createArenaServer(opts = {}) {
         return sendJson(res, 200, job, req);
       }
 
+      const mLadderJobGame = /^\/api\/ladder\/jobs\/([A-Za-z0-9_]+)\/games\/(\d+)$/.exec(p);
+      if (mLadderJobGame && req.method === 'GET') {
+        const wire = ladder.getJobGameWire(mLadderJobGame[1], Number(mLadderJobGame[2]));
+        if (!wire) return sendJson(res, 404, { error: '该局实况帧尚未生成或实况缓存已结束' });
+        return sendGzipWire(res, req, wire, 'public, max-age=600');
+      }
+
       if (p === '/api/ladder/record' && req.method === 'GET') {
         const wire = ladder.getLatestRecordWire(url.searchParams.get('token'), url.searchParams.get('mode'));
         if (!wire) return sendJson(res, 404, { error: '你还没有挑战记录' });
@@ -342,6 +349,13 @@ function createArenaServer(opts = {}) {
         const job = ffaLadder.serializeJob(mFfaJob[1]);
         if (!job) return sendJson(res, 404, { error: '混战任务不存在或已过期' });
         return sendJson(res, 200, job, req);
+      }
+
+      const mFfaJobGame = /^\/api\/ffa-ladder\/jobs\/([A-Za-z0-9_-]+)\/games\/(\d+)$/.exec(p);
+      if (mFfaJobGame && req.method === 'GET') {
+        const wire = ffaLadder.getJobGameWire(mFfaJobGame[1], Number(mFfaJobGame[2]));
+        if (!wire) return sendJson(res, 404, { error: '该局混战实况帧尚未生成或实况缓存已结束' });
+        return sendGzipWire(res, req, wire, 'public, max-age=600');
       }
 
       const mFfaReplay = /^\/api\/ffa-ladder\/replay\/([A-Za-z0-9_-]+)$/.exec(p);

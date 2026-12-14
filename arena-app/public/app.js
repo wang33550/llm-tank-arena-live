@@ -33,6 +33,7 @@
     localSummaryCache: new Map(), // `${roundNo}:${gameNo}` -> game_end summary
     replayReturnView: '',         // 'viewLadder' | 'viewFfaLadder' | ''
     activeSeriesGames: null,      // [{ gameNo, pack }] for multi-game replay switching
+    liveSeries: null,             // active live broadcast controller for 1v1 Ladder / 9P FFA
     savedSkinUrl: (() => { try { return localStorage.getItem('arena_skin_url') || ''; } catch (_) { return ''; } })(),
   };
 
@@ -177,8 +178,8 @@
     }
     $('portalAttributionFooter')?.classList.toggle('hidden', name !== 'viewPortal');
     if (portalMotion) portalMotion.sync();
-    const navKey = (name === 'viewLadder' || state.ladderReplay) ? 'viewLadder'
-      : (name === 'viewFfaLadder' || state.replayReturnView === 'viewFfaLadder') ? 'viewFfaLadder'
+    const navKey = (name === 'viewLadder' || state.ladderReplay || state.liveSeries?.kind === 'ladder') ? 'viewLadder'
+      : (name === 'viewFfaLadder' || state.replayReturnView === 'viewFfaLadder' || state.liveSeries?.kind === 'ffa') ? 'viewFfaLadder'
       : name === 'viewShowcase' ? 'viewShowcase'
       : (name === 'viewPortal' ? 'viewPortal' : 'viewEntry');
     document.querySelectorAll('.rail-btn[data-nav]').forEach(b => {
@@ -197,11 +198,14 @@
 
   function resetToEntryView(message) {
     cancelActiveVideoExport();
+    clearLiveSeriesTimers();
+    state.liveSeries = null;
     stopPlayerLoop();
     clearInterval(state.replayTimer);
     clearInterval(state.timerInterval);
     clearTimeout(showHighlightBanner._t);
     $('highlightToastBar')?.classList.add('hidden');
+    resetOverlayBanner();
     state.code = null;
     state.token = null;
     state.role = 'player';
@@ -393,8 +397,17 @@
     `;
   }
 
+  function resetOverlayBanner() {
+    const banner = $('gameOverlayBanner');
+    if (!banner) return;
+    banner.classList.add('hidden');
+    banner.classList.remove('is-finale', 'is-lose');
+    banner.innerHTML = '';
+  }
+
   function hideMatchLoadingStage() {
     $('matchLoadingStage')?.classList.add('hidden');
+    $('loadingLiveActions')?.classList.add('hidden');
     $('matchLiveShell')?.classList.remove('hidden');
     state.loadingRosterSig = '';
   }
@@ -529,13 +542,15 @@
         }
       } else if (msg.type === 'game_init') {
         cancelActiveVideoExport();
+        clearLiveSeriesTimers();
+        state.liveSeries = null;
         state.replayMode = false;
         state.liveHeader = msg.data;
         state.liveFrame = null;
         state.killFeed = [];
         state.feedEvents = [];
         player.paused = false;
-        $('gameOverlayBanner').classList.add('hidden');
+        resetOverlayBanner();
         $('highlightToastBar')?.classList.add('hidden');
         hideMatchLoadingStage();
         showView('viewMatch');
@@ -586,6 +601,7 @@
         const winRow = (d.standings || []).find(s => s.won);
         const winPlayer = state.liveHeader?.players?.find(p => p.seatId === winRow?.seatId);
         const banner = $('gameOverlayBanner');
+        banner.classList.remove('is-finale', 'is-lose');
         banner.textContent = d.timedOut
           ? `第 ${d.gameNo} 局到达时限（判平局·存活顺位分减半）`
           : winPlayer
@@ -909,38 +925,70 @@
   }
 
   function renderMatchHeader() {
+    const ls = state.liveSeries;
     const h = state.liveHeader || state.room?.liveHeader;
-    if (!h) return;
-    const isPure = isHeaderPureMode(h);
-    const isMag = Boolean(h.magazineOn);
+    if (!h && !ls) return;
+    const isPure = h ? isHeaderPureMode(h) : Boolean(ls?.job?.powerupsOn === false);
+    const isMag = h ? Boolean(h.magazineOn) : Boolean(ls?.job?.magazineOn);
     const modeSuffix = isMag ? ' · 战术有限弹仓' : (isPure ? ' · 无道具纯主炮' : '');
-    $('matchStageBadge').textContent = state.replayReturnView === 'viewFfaLadder'
-      ? `九人混战${isMag ? '(弹仓)' : isPure ? '(无道具)' : ''} 60fps回放 · 第 ${h.gameNo}/${h.totalGames || 9} 局`
-      : state.ladderReplay
-      ? `天梯${isMag ? '（弹仓）' : isPure ? '（无道具）' : ''}回放 · 第 ${h.gameNo}/${h.totalGames || 10} 局${h.swapped ? '（换边）' : ''}`
-      : state.replayMode
-      ? `本地录像回放 R${h.roundNo} · G${h.gameNo}`
-      : `第 ${h.roundNo}/${state.room?.maxRounds || 4} 轮 · 第 ${h.gameNo}/${h.totalGames} 局`;
-    $('matchSeed').textContent = `Seed #${h.seed} · ${h.cols}×${h.rows}${modeSuffix}`;
+
+    if (ls) {
+      const j = ls.job || {};
+      const tagMode = isMag ? '（弹仓）' : isPure ? '（无道具）' : '';
+      if (ls.kind === 'ladder') {
+        const prefix = ls.isOwner ? '攻擂实况' : '围观攻擂';
+        const cW = ls.finishedPlayback ? (j.challengerWins ?? ls.watchedWins.challenger) : ls.watchedWins.challenger;
+        const dW = ls.finishedPlayback ? (j.defenderWins ?? ls.watchedWins.defender) : ls.watchedWins.defender;
+        const swapTxt = h?.swapped ? ' · 换边' : '';
+        $('matchStageBadge').textContent = `🔴 ${prefix}${tagMode} · ${j.challengerNickname || '攻方'} ${cW} : ${dW} ${j.defenderDisplayTank || j.defenderNickname || '守方'} · 第 ${ls.currentGameNo}/${j.maxGames || 10} 局${swapTxt}`;
+      } else {
+        const prefix = ls.isOwner ? '九人混战实况' : '围观九人混战';
+        $('matchStageBadge').textContent = `🔴 ${prefix}${tagMode} · 第 ${ls.currentGameNo}/${j.rounds || h?.totalGames || 9} 局`;
+      }
+    } else {
+      $('matchStageBadge').textContent = state.replayReturnView === 'viewFfaLadder'
+        ? `九人混战${isMag ? '(弹仓)' : isPure ? '(无道具)' : ''} 60fps回放 · 第 ${h.gameNo}/${h.totalGames || 9} 局`
+        : state.ladderReplay
+        ? `天梯${isMag ? '（弹仓）' : isPure ? '（无道具）' : ''}回放 · 第 ${h.gameNo}/${h.totalGames || 10} 局${h.swapped ? '（换边）' : ''}`
+        : state.replayMode
+        ? `本地录像回放 R${h.roundNo} · G${h.gameNo}`
+        : `第 ${h.roundNo}/${state.room?.maxRounds || 4} 轮 · 第 ${h.gameNo}/${h.totalGames} 局`;
+    }
+    if (h) {
+      $('matchSeed').textContent = `Seed #${h.seed} · ${h.cols}×${h.rows}${modeSuffix}`;
+    }
 
     const isHost = !!state.room?.isHost;
-    document.querySelectorAll('.replay-only-speed').forEach(b => b.classList.toggle('hidden', !state.replayMode));
-    document.querySelectorAll('.speed-btn').forEach(b => {
-      b.disabled = !isHost && !state.replayMode;
-      b.classList.toggle('active', Number(b.dataset.speed) === (state.replayMode ? player.speed : (state.room?.playbackSpeed || 1)));
+    const isLocalCtrl = Boolean(state.replayMode || ls);
+    document.querySelectorAll('.replay-only-speed').forEach(b => {
+      const spd = Number(b.dataset.speed);
+      const show = state.replayMode || (Boolean(ls) && spd >= 8);
+      b.classList.toggle('hidden', !show);
     });
-    $('btnSkipGame').classList.toggle('hidden', state.replayMode || !isHost);
+    document.querySelectorAll('.speed-btn').forEach(b => {
+      b.disabled = !isHost && !isLocalCtrl;
+      const targetSpd = isLocalCtrl ? player.speed : (state.room?.playbackSpeed || 1);
+      b.classList.toggle('active', Number(b.dataset.speed) === targetSpd);
+    });
+    const skipBtn = $('btnSkipGame');
+    if (skipBtn) {
+      skipBtn.classList.toggle('hidden', ls ? Boolean(ls.finishedPlayback) : (state.replayMode || !isHost));
+      skipBtn.textContent = ls ? '下一局 ⏭' : '跳至本局结算';
+    }
+    $('btnFastSettleLive')?.classList.toggle('hidden', !(ls && !ls.finishedPlayback));
     $('btnExportReplayVideo')?.classList.toggle('hidden', !state.replayMode);
     $('replayScrubBar')?.classList.toggle('hidden', !state.replayMode);
     const exitBtn = $('btnExitReplay');
-    exitBtn.classList.toggle('hidden', !state.replayMode);
-    exitBtn.textContent = state.replayReturnView === 'viewFfaLadder'
-      ? '返回九人混战榜'
-      : state.ladderReplay
-        ? '返回天梯'
-        : state.room?.phase === 'FINISHED'
-          ? '返回结算总榜'
-          : '返回迭代大厅';
+    exitBtn.classList.toggle('hidden', !(state.replayMode || ls));
+    exitBtn.textContent = ls
+      ? (ls.isOwner && !ls.finishedPlayback ? '后台推演并返回' : (ls.kind === 'ffa' ? '返回九人混战榜' : '返回天梯'))
+      : state.replayReturnView === 'viewFfaLadder'
+        ? '返回九人混战榜'
+        : state.ladderReplay
+          ? '返回天梯'
+          : state.room?.phase === 'FINISHED'
+            ? '返回结算总榜'
+            : '返回迭代大厅';
   }
 
   function seatRgbCss(header, seatId) {
@@ -1603,7 +1651,7 @@
       player.lastRafMs = nowPerf;
 
       let floatIdx;
-      if (player.isReplay) {
+      if (player.isReplay || state.liveSeries) {
         const elapsedSec = Math.max(0, (nowPerf - player.anchorMs) / 1000);
         floatIdx = player.anchorFrame + elapsedSec * player.fps * player.speed;
       } else {
@@ -1632,6 +1680,12 @@
         updateReplayScrubberUI(i0, interp.t);
       }
 
+      if (state.liveSeries && floatIdx >= maxIdx) {
+        player.active = false;
+        player.rafId = null;
+        onLiveSeriesGameEnded();
+        return;
+      }
       if (player.isReplay && floatIdx >= maxIdx) {
         player.active = false;
         player.rafId = null;
@@ -2399,6 +2453,8 @@
     if (!isLadderSeries && rStr !== 'FFA') {
       state.activeSeriesGames = null;
     }
+    clearLiveSeriesTimers();
+    state.liveSeries = null;
     stopPlayerLoop();
     clearInterval(state.replayTimer);
     state.replayMode = true;
@@ -2406,7 +2462,7 @@
     state.liveHeader = pack.header;
     state.killFeed = [];
     state.feedEvents = [];
-    $('gameOverlayBanner').classList.add('hidden');
+    resetOverlayBanner();
     $('highlightToastBar')?.classList.add('hidden');
     hideMatchLoadingStage();
     showView('viewMatch');
@@ -3075,7 +3131,7 @@
   document.querySelectorAll('.speed-btn').forEach(btn => {
     btn.onclick = async () => {
       const spd = Number(btn.dataset.speed) || 1;
-      if (state.replayMode) {
+      if (state.replayMode || state.liveSeries) {
         if (player.pack && player.active) {
           const now = performance.now();
           const cur = player.anchorFrame + ((now - player.anchorMs) / 1000) * player.fps * player.speed;
@@ -3083,6 +3139,7 @@
           player.anchorMs = now;
         }
         player.speed = spd;
+        if (state.liveSeries) state.liveSeries.speed = spd;
         document.querySelectorAll('.speed-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.speed) === spd));
         return;
       }
@@ -3097,6 +3154,10 @@
   });
 
   $('btnSkipGame').onclick = async () => {
+    if (state.liveSeries) {
+      skipCurrentLiveSeriesGame();
+      return;
+    }
     try {
       await api(`/api/rooms/${state.code}/playback`, {
         method: 'POST',
@@ -3105,8 +3166,17 @@
     } catch (err) { toast(err.message, true); }
   };
 
+  if ($('btnFastSettleLive')) $('btnFastSettleLive').onclick = () => fastSettleLiveSeries();
+  if ($('btnLoadingFastSettle')) $('btnLoadingFastSettle').onclick = () => fastSettleLiveSeries();
+  if ($('btnLoadingExitLive')) $('btnLoadingExitLive').onclick = () => exitLiveSeriesBroadcast({ keepBackgroundPolling: true });
+
   $('btnExitReplay').onclick = () => {
+    if (state.liveSeries) {
+      exitLiveSeriesBroadcast({ keepBackgroundPolling: true });
+      return;
+    }
     stopPlayerLoop();
+    resetOverlayBanner();
     state.replayMode = false;
     state.activeSeriesGames = null;
     $('replayGameSelect')?.classList.add('hidden');
@@ -3425,7 +3495,7 @@
       ladder.data = data;
       if (data.tracksSummary) ladder.portalSummary = data.tracksSummary;
       renderLadder();
-      if (data.me?.activeJobId && ladder.pollingJobId !== data.me.activeJobId) {
+      if (data.me?.activeJobId && ladder.pollingJobId !== data.me.activeJobId && state.liveSeries?.jobId !== data.me.activeJobId) {
         startLadderPolling(data.me.activeJobId);
       }
       if (data.me?.latestChallengeMeta) {
@@ -3486,6 +3556,7 @@
       $('btnLadderLogin').onclick = () => openLadderModal(null, 'recover');
     }
 
+    renderLadderLiveBanner(d.liveBroadcast || null, me);
     renderLadderStandings();
     const myHistory = me?.defenseHistory || [];
     $('ladderMyDefenseCard').classList.toggle('hidden', !myHistory.length);
@@ -3627,6 +3698,7 @@
     if (!id) return;
     if (!ladder.expandedDefIds.delete(id)) ladder.expandedDefIds.add(id);
     const mobile = Boolean(button.closest('.ladder-mobile-sub'));
+    renderLadderLiveBanner(d.liveBroadcast || null, me);
     renderLadderStandings();
     const toggles = $('ladderTbody').querySelectorAll(mobile ? '.ladder-mobile-sub .btn-def-toggle' : '.col-def .btn-def-toggle');
     Array.from(toggles).find(toggle => toggle.dataset.defToggle === id)?.focus({ preventScroll: true });
@@ -3690,6 +3762,7 @@
     $('ladderModalError').classList.add('hidden');
     $('ladderAuthFields').classList.toggle('hidden', !isAuthOnly);
     $('ladderDropZone').classList.toggle('hidden', isAuthOnly);
+    $('ladderWatchLiveWrap')?.classList.toggle('hidden', isAuthOnly);
     $('ladderModelBlock').classList.toggle('hidden', isAuthOnly);
     const trackTag = $('ladderModalTrackTag');
     if (trackTag) {
@@ -3814,10 +3887,22 @@
         }),
       });
       if (res.authToken) ladderSaveToken(res.authToken);
-      toast('代码体检通过，挑战开始');
+      const watchLive = $('ladderWatchLive') ? $('ladderWatchLive').checked : true;
       closeLadderModal();
-      startLadderPolling(res.jobId, res.job);
-      loadLadder();
+      if (watchLive) {
+        toast('代码体检通过，进入攻擂实况赛场！');
+        startLiveSeriesBroadcast({
+          kind: 'ladder',
+          jobId: res.jobId,
+          initialJob: res.job,
+          isOwner: true,
+          syncToWallClock: false,
+        });
+      } else {
+        toast('代码体检通过，挑战已在后台开始');
+        startLadderPolling(res.jobId, res.job);
+        loadLadder();
+      }
     } catch (err) {
       showErr(err.message);
     } finally {
@@ -3926,6 +4011,25 @@
       dots.push(`<span class="ladder-dot ${cls}" title="第 ${i} 局">${txt}</span>`);
     }
     $('ladderJobDots').innerHTML = dots.join('');
+    const actBox = $('ladderJobActions');
+    if (actBox) {
+      const canWatch = (job.status === 'queued' || job.status === 'running' || job.hasLiveWires) && job.status !== 'error';
+      actBox.classList.toggle('hidden', !canWatch);
+      if (canWatch) {
+        actBox.innerHTML = `<button type="button" id="btnJobEnterLive" class="btn-primary btn-xs">${job.status === 'done' ? '进入赛场观看对局 ▶' : '进入赛场观看实况 ▶'}</button>`;
+        $('btnJobEnterLive').onclick = () => {
+          startLiveSeriesBroadcast({
+            kind: 'ladder',
+            jobId: job.jobId,
+            initialJob: job,
+            isOwner: true,
+            syncToWallClock: false,
+          });
+        };
+      } else {
+        actBox.innerHTML = '';
+      }
+    }
   }
 
   async function loadLadderRecord(force, modeArg = ladder.mode, playerIdArg = null, metaArg = null) {
@@ -4235,6 +4339,9 @@
   document.querySelectorAll('.rail-btn[data-nav]').forEach(b => {
     b.onclick = () => {
       if (state.code) { toast('你正在房间中，请先点右上角「退出房间」再切换赛制', true); return; }
+      if (state.liveSeries) {
+        exitLiveSeriesBroadcast({ keepBackgroundPolling: true, suppressNav: true });
+      }
       if (b.dataset.nav === 'viewLadder') openLadderView();
       else if (b.dataset.nav === 'viewFfaLadder') openFfaLadderView();
       else if (b.dataset.nav === 'viewShowcase') openShowcaseView();
@@ -4283,6 +4390,7 @@
   function renderFfaLadder() {
     const d = ffa.data;
     if (!d) return;
+    renderFfaLiveBanner(d.liveBroadcast || null, d.me || null);
     if ($('ffaBoardTitle')) $('ffaBoardTitle').textContent = FFA_TITLES[d.mode] || FFA_TITLES['ffa-plus'];
     if ($('ffaAuthWrap')) $('ffaAuthWrap').classList.toggle('hidden', Boolean(d.me));
     if ($('ffaMyBadge')) {
@@ -4374,9 +4482,21 @@
         }),
       });
       if (res.authToken) ladderSaveToken(res.authToken);
-      toast('QuickJS 预检通过，九人混战系列赛已入队开打！');
-      pollFfaJob(res.jobId);
-      loadFfaLadder();
+      const watchLive = $('ffaWatchLive') ? $('ffaWatchLive').checked : true;
+      if (watchLive) {
+        toast('QuickJS 预检通过，进入 9 人混战实况赛场！');
+        startLiveSeriesBroadcast({
+          kind: 'ffa',
+          jobId: res.jobId,
+          initialJob: res.job,
+          isOwner: true,
+          syncToWallClock: false,
+        });
+      } else {
+        toast('QuickJS 预检通过，九人混战系列赛已入队开打！');
+        pollFfaJob(res.jobId);
+        loadFfaLadder();
+      }
     } catch (err) {
       setFormError('ffaSubmitError', err.message);
       toast(err.message, true);
@@ -4429,6 +4549,708 @@
   }
   if ($('btnFfaExhibition')) {
     $('btnFfaExhibition').onclick = () => playFfaBundle(`/api/ffa-ladder/exhibition?mode=${encodeURIComponent(ffa.mode)}`, '正在生成 9 位官方内置 AI 的 60fps 表演赛...');
+  }
+
+  // ══════════════════════════ 天梯 & 九人混战 · 逐局防剧透实况直播控制器 ══════════════════════════
+  function clearLiveSeriesTimers() {
+    const ls = state.liveSeries;
+    if (!ls) return;
+    clearTimeout(ls.pollTimer);
+    clearTimeout(ls.intermissionTimer);
+    ls.pollTimer = null;
+    ls.intermissionTimer = null;
+  }
+
+  function renderLadderLiveBanner(lb, me) {
+    const box = $('ladderLiveBanner');
+    if (!box) return;
+    if (!lb || !lb.jobId) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+    const isMine = Boolean(me && lb.playerId === me.playerId);
+    const trackShort = ladderTrackShortName(normalizeClientLadderMode(lb.ladderMode));
+    box.innerHTML = `
+      <div class="live-watch-info">
+        <span class="live-dot">${isMine ? '我的攻擂实况' : '正在攻擂'}</span>
+        <span class="badge">${escapeHtml(trackShort)}</span>
+        <span>
+          <strong>${escapeHtml(lb.challengerNickname)}</strong>
+          <span class="badge model">${escapeHtml(lb.challengerBaseModel || '-')}</span>
+          攻擂
+          <strong>${escapeHtml(lb.defenderDisplayTank || lb.defenderNickname)}</strong>
+        </span>
+        <span class="live-watch-score">${lb.airedChallengerWins} : ${lb.airedDefenderWins} · 第 ${lb.airedGameNo}/${lb.maxGames || 10} 局</span>
+      </div>
+      <button type="button" id="btnWatchLadderLive" class="btn-primary btn-xs">${isMine ? '回到实况赛场 ▶' : '点击实时围观 ▶'}</button>`;
+    box.classList.remove('hidden');
+    $('btnWatchLadderLive').onclick = () => {
+      startLiveSeriesBroadcast({
+        kind: 'ladder',
+        jobId: lb.jobId,
+        isOwner: isMine,
+        syncToWallClock: !isMine,
+      });
+    };
+  }
+
+  function renderFfaLiveBanner(lb, me) {
+    const box = $('ffaLiveBanner');
+    if (!box) return;
+    if (!lb || !lb.jobId) {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      return;
+    }
+    const isMine = Boolean(me && lb.playerId === me.playerId);
+    const titleShort = lb.mode === 'ffa-pure' ? '无道具混战' : lb.mode === 'ffa-mag' ? '战术弹仓混战' : '有道具混战';
+    box.innerHTML = `
+      <div class="live-watch-info">
+        <span class="live-dot">${isMine ? '我的混战实况' : '正在混战'}</span>
+        <span class="badge">${escapeHtml(titleShort)}</span>
+        <span>
+          <strong>${escapeHtml(lb.challengerNickname)}</strong>
+          ${lb.challengerBaseModel ? `<span class="badge model">${escapeHtml(lb.challengerBaseModel)}</span>` : ''}
+          发起 ${lb.rounds || 9} 局 9 车大乱斗
+        </span>
+        <span class="live-watch-score">第 ${lb.airedGameNo}/${lb.rounds || 9} 局激战中</span>
+      </div>
+      <button type="button" id="btnWatchFfaLive" class="btn-primary btn-xs">${isMine ? '回到实况赛场 ▶' : '点击实时围观 ▶'}</button>`;
+    box.classList.remove('hidden');
+    $('btnWatchFfaLive').onclick = () => {
+      startLiveSeriesBroadcast({
+        kind: 'ffa',
+        jobId: lb.jobId,
+        isOwner: isMine,
+        syncToWallClock: !isMine,
+      });
+    };
+  }
+
+  function showLiveSeriesLoadingStage() {
+    const ls = state.liveSeries;
+    const stage = $('matchLoadingStage');
+    const liveShell = $('matchLiveShell');
+    if (!ls || !stage || !liveShell) return;
+    liveShell.classList.add('hidden');
+    stage.classList.remove('hidden');
+    $('loadingLiveActions')?.classList.remove('hidden');
+
+    const j = ls.job || {};
+    const isLadder = ls.kind === 'ladder';
+    const totG = isLadder ? (j.maxGames || 10) : (j.rounds || 9);
+    const gNo = Math.min(totG, Math.max(1, ls.currentGameNo || j.currentGameNo || 1));
+
+    const eyebrow = $('loadingRoundEyebrow');
+    if (eyebrow) {
+      if (ls.fastForwardToEnd) {
+        eyebrow.textContent = '⏩ 正在快进等待服务端完成剩余对局结算';
+      } else if (j.status === 'queued' && (j.queuePosition || 0) > 1) {
+        eyebrow.textContent = `排队等待裁判沙盒（第 ${j.queuePosition} 位）`;
+      } else {
+        eyebrow.textContent = isLadder ? '🔴 天梯 1v1 攻擂 · 实时沙盒推演中' : '🔴 九人混战天梯 · 实时沙盒推演中';
+      }
+    }
+
+    const titleEl = $('loadingRoundTitle');
+    if (titleEl) {
+      if (ls.fastForwardToEnd) {
+        const doneCnt = (j.gamesSummary || []).length;
+        titleEl.textContent = `后台极速结算中 · 已完成 ${doneCnt}/${totG} 局`;
+      } else if (isLadder) {
+        titleEl.textContent = `第 ${gNo}/${totG} 局 · ${j.challengerNickname || '挑战者'} ${ls.watchedWins.challenger} : ${ls.watchedWins.defender} ${j.defenderDisplayTank || j.defenderNickname || '守擂者'}`;
+      } else {
+        titleEl.textContent = `第 ${gNo}/${totG} 局 · 9 车迷宫混战载入中`;
+      }
+    }
+
+    const metaEl = $('loadingMetaLine');
+    if (metaEl) {
+      const pwrTag = j.magazineOn ? '战术有限弹仓(6发)' : (j.powerupsOn === false ? '无道具纯主炮' : '标准随机道具');
+      metaEl.textContent = isLadder
+        ? `7×7 迷宫 · ${pwrTag} · 5 组同图正反换边（先胜 6 局决胜）`
+        : `9×9 迷宫 · ${pwrTag} · 逐局轮换出生席位 · 多人对比分 Elo`;
+    }
+
+    const rosterGrid = $('loadingRosterGrid');
+    if (rosterGrid) {
+      const cards = isLadder
+        ? [
+            {
+              seatId: 1,
+              tag: '#1 · 红方攻擂',
+              name: j.challengerNickname || '挑战者',
+              model: j.challengerBaseModel || '-',
+              bio: '出战代码已通过 3 秒沙盒体检，正在加载迷宫对局...',
+              foot: j.challengerPreflight?.avgMs != null ? `${j.challengerPreflight.avgMs} ms/帧` : '挑战方就绪',
+              isMe: ls.isOwner,
+            },
+            {
+              seatId: 2,
+              tag: '#2 · 蓝方守擂',
+              name: j.defenderDisplayTank || j.defenderNickname || '守擂者',
+              model: j.defenderBaseModel || '-',
+              bio: j.challengeType === 'gatekeeper' ? '官方守门员基准策略 Fable v2' : '当前榜单驻守策略，迎战攻擂挑战',
+              foot: '守擂方就绪',
+              isMe: false,
+            },
+          ]
+        : (j.rosterPreview && j.rosterPreview.length
+            ? j.rosterPreview.map(p => ({
+                seatId: p.seatId,
+                tag: `#${p.seatId}${p.seatId === 1 ? ' · 发起者' : (p.isBuiltin ? ' · 官方AI' : ' · 玩家')}`,
+                name: p.nickname,
+                model: p.baseModel || '-',
+                bio: `${p.strategyName || p.nickname} · 赛前 Elo ${p.startRating ?? 1000}`,
+                foot: `Elo ${p.startRating ?? 1000}`,
+                isMe: ls.isOwner && p.seatId === 1,
+              }))
+            : []);
+
+      const sig = `live:${ls.jobId}:${cards.map(c => `${c.seatId}:${c.name}:${c.model}`).join('|')}`;
+      if (sig !== state.loadingRosterSig && cards.length) {
+        state.loadingRosterSig = sig;
+        rosterGrid.classList.toggle('compact-grid', cards.length >= 6);
+        rosterGrid.innerHTML = cards.map((c, idx) => {
+          const pal = getSeatPaletteColor(idx);
+          return `
+            <div class="load-hero-card ${c.isMe ? 'me' : ''}" style="--seat-color:${pal.rgb};--seat-glow:${pal.glow}">
+              <div class="load-card-top">
+                <span class="load-seat-tag">${escapeHtml(c.tag)}</span>
+                <span class="load-model-pill">${escapeHtml(c.model)}</span>
+              </div>
+              <div class="load-tank-stage">${buildTankPreviewSvg(pal.rgb)}</div>
+              <div class="load-tank-name">${escapeHtml(c.name)}</div>
+              <div class="load-bio">${escapeHtml(c.bio)}</div>
+              <div class="load-card-foot">
+                <span>${escapeHtml(c.foot)}</span>
+                <span class="load-ready-dot">已就位</span>
+              </div>
+            </div>`;
+        }).join('');
+      }
+    }
+
+    const doneGames = (j.gamesSummary || []).length;
+    const maxSec = isLadder ? ((ladder.data?.rules?.maxGameSec || 45) + (ladder.data?.rules?.overtimeMaxSec || 20)) : (j.maxGameSec || 75);
+    let pct = 8;
+    if (ls.fastForwardToEnd) {
+      const sub = Math.min(0.95, (Number(j.currentSimSec) || 0) / Math.max(1, maxSec));
+      pct = Math.min(98, Math.max(8, Math.round(((doneGames + sub) / Math.max(1, totG)) * 100)));
+    } else if (doneGames >= gNo) {
+      pct = 96;
+    } else if ((j.currentGameNo || j.currentRound || 0) === gNo) {
+      pct = Math.min(95, Math.max(10, Math.round(((Number(j.currentSimSec) || 0) / Math.max(1, maxSec)) * 100)));
+    }
+    if ($('loadingPercent')) $('loadingPercent').textContent = `${pct}%`;
+    if ($('loadingProgressFill')) {
+      $('loadingProgressFill').style.width = `${pct}%`;
+      $('loadingProgressFill').classList.remove('overtime');
+    }
+  }
+
+  function startLiveSeriesBroadcast({ kind, jobId, initialJob = null, isOwner = false, syncToWallClock = false }) {
+    if (!jobId) return;
+    cancelActiveVideoExport();
+    clearLiveSeriesTimers();
+    stopPlayerLoop();
+    clearInterval(state.replayTimer);
+    if (kind === 'ladder' && ladder.pollingJobId === jobId) {
+      stopLadderPolling();
+    } else if (kind === 'ffa' && ffa.pollingJobId === jobId) {
+      clearTimeout(ffa.pollTimer);
+      ffa.pollingJobId = '';
+    }
+
+    state.replayMode = false;
+    state.ladderReplay = kind === 'ladder';
+    state.replayReturnView = kind === 'ffa' ? 'viewFfaLadder' : 'viewLadder';
+    state.activeSeriesGames = null;
+    state.liveHeader = null;
+    state.liveFrame = null;
+    state.killFeed = [];
+    state.feedEvents = [];
+    state.sortMode = kind === 'ladder' ? 'game' : 'total';
+    document.querySelectorAll('.sort-btn').forEach(b => b.classList.toggle('active', b.dataset.sort === state.sortMode));
+    resetOverlayBanner();
+    $('highlightToastBar')?.classList.add('hidden');
+    $('replayGameSelect')?.classList.add('hidden');
+
+    state.liveSeries = {
+      kind,
+      jobId,
+      returnView: kind === 'ffa' ? 'viewFfaLadder' : 'viewLadder',
+      isOwner: Boolean(isOwner),
+      syncToWallClock: Boolean(syncToWallClock),
+      initialSyncApplied: false,
+      initialSeekSec: 0,
+      job: initialJob || null,
+      currentGameNo: 1,
+      inGamePlayback: false,
+      inIntermission: false,
+      intermissionTimer: null,
+      pollTimer: null,
+      fastForwardToEnd: false,
+      finishedPlayback: false,
+      speed: 1,
+      games: new Map(),
+      fetchingGames: new Set(),
+      countedGames: new Set(),
+      watchedWins: { challenger: 0, defender: 0, draws: 0 },
+    };
+    player.speed = 1;
+
+    showView('viewMatch');
+    renderMatchHeader();
+    showLiveSeriesLoadingStage();
+    pollLiveSeriesTick();
+  }
+
+  function fetchLiveSeriesGamePack(ls, gameNo) {
+    if (!ls || ls.games.has(gameNo) || ls.fetchingGames.has(gameNo)) return;
+    ls.fetchingGames.add(gameNo);
+    const url = ls.kind === 'ffa'
+      ? `/api/ffa-ladder/jobs/${encodeURIComponent(ls.jobId)}/games/${gameNo}`
+      : `/api/ladder/jobs/${encodeURIComponent(ls.jobId)}/games/${gameNo}`;
+    api(url)
+      .then(gameBundle => {
+        if (state.liveSeries !== ls) return;
+        if (gameBundle && gameBundle.pack) {
+          ls.games.set(gameNo, gameBundle);
+          advanceLiveSeriesState();
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        ls.fetchingGames.delete(gameNo);
+      });
+  }
+
+  async function pollLiveSeriesTick() {
+    const ls = state.liveSeries;
+    if (!ls) return;
+    clearTimeout(ls.pollTimer);
+    const jobUrl = ls.kind === 'ffa'
+      ? `/api/ffa-ladder/jobs/${encodeURIComponent(ls.jobId)}`
+      : `/api/ladder/jobs/${encodeURIComponent(ls.jobId)}`;
+    try {
+      const job = await api(jobUrl);
+      if (state.liveSeries !== ls) return;
+      ls.job = job;
+
+      if (job.status === 'error') {
+        toast(`推演异常中止：${job.error || '未知错误'}`, true);
+        exitLiveSeriesBroadcast({ keepBackgroundPolling: false });
+        return;
+      }
+
+      const summaries = job.gamesSummary || [];
+      if (ls.syncToWallClock && !ls.initialSyncApplied && summaries.length > 0) {
+        const elapsedSec = Math.max(0, ((job.serverNow || Date.now()) - (job.startedAtMs || Date.now())) / 1000);
+        let cumSec = 0;
+        let targetG = summaries[0].gameNo;
+        let seekSec = 0;
+        for (let i = 0; i < summaries.length; i++) {
+          const g = summaries[i];
+          const segDur = (Number(g.durationSec) || 20) + 1.5;
+          if (cumSec + segDur <= elapsedSec && i < summaries.length - 1) {
+            cumSec += segDur;
+            ls.countedGames.add(g.gameNo);
+            if (g.winnerSide === 'challenger') ls.watchedWins.challenger += 1;
+            else if (g.winnerSide === 'defender') ls.watchedWins.defender += 1;
+            else ls.watchedWins.draws += 1;
+            targetG = summaries[i + 1].gameNo;
+          } else {
+            targetG = g.gameNo;
+            seekSec = Math.max(0, Math.min(Math.max(0, (Number(g.durationSec) || 20) - 1.5), elapsedSec - cumSec));
+            break;
+          }
+        }
+        ls.currentGameNo = targetG;
+        ls.initialSeekSec = seekSec;
+        ls.initialSyncApplied = true;
+      }
+
+      if (summaries.length > 0) {
+        const order = [];
+        if (summaries.some(x => x.gameNo === ls.currentGameNo)) order.push(ls.currentGameNo);
+        if (summaries.some(x => x.gameNo === ls.currentGameNo + 1)) order.push(ls.currentGameNo + 1);
+        for (const g of summaries) {
+          if (!order.includes(g.gameNo)) order.push(g.gameNo);
+        }
+        for (const gNo of order) fetchLiveSeriesGamePack(ls, gNo);
+      }
+
+      advanceLiveSeriesState();
+
+      if (job.status === 'queued' || job.status === 'running') {
+        ls.pollTimer = setTimeout(pollLiveSeriesTick, 650);
+      }
+    } catch (err) {
+      if (state.liveSeries !== ls) return;
+      if (/不存在|过期/.test(err.message)) {
+        toast(err.message, true);
+        exitLiveSeriesBroadcast({ keepBackgroundPolling: false });
+        return;
+      }
+      ls.pollTimer = setTimeout(pollLiveSeriesTick, 1200);
+    }
+  }
+
+  function advanceLiveSeriesState() {
+    const ls = state.liveSeries;
+    if (!ls || ls.finishedPlayback) return;
+    const job = ls.job;
+
+    if (ls.fastForwardToEnd) {
+      if (job && job.status === 'done') {
+        const summaries = job.gamesSummary || [];
+        ls.watchedWins = {
+          challenger: job.challengerWins ?? summaries.filter(g => g.winnerSide === 'challenger').length,
+          defender: job.defenderWins ?? summaries.filter(g => g.winnerSide === 'defender').length,
+          draws: job.draws ?? summaries.filter(g => g.winnerSide === 'draw').length,
+        };
+        const lastNo = summaries.length ? summaries[summaries.length - 1].gameNo : 1;
+        ls.currentGameNo = lastNo;
+        const lastBundle = ls.games.get(lastNo) || Array.from(ls.games.values()).pop() || null;
+        if (lastBundle?.pack?.frames?.length && !state.liveHeader) {
+          state.liveHeader = lastBundle.pack.header;
+          setupPackPlaybackState(lastBundle.pack);
+          const lastF = getUnpackedFrame(lastBundle.pack.frames.length - 1);
+          processEventsAtTime(9999, true);
+          if (lastF) {
+            state.liveFrame = decorateFrameWithWalls(lastF);
+            hideMatchLoadingStage();
+            window.renderArenaCanvas($('arenaCanvas'), state.liveHeader, state.liveFrame);
+            initTelemetryDom(state.liveHeader);
+            renderMatchTelemetry();
+            renderKillFeed();
+          }
+        }
+        showLiveSeriesFinale();
+      } else {
+        showLiveSeriesLoadingStage();
+      }
+      return;
+    }
+
+    if (ls.inGamePlayback || ls.inIntermission) return;
+
+    const readyGame = ls.games.get(ls.currentGameNo);
+    if (readyGame && readyGame.pack) {
+      playLiveSeriesGame(ls, readyGame);
+      return;
+    }
+
+    const totalDone = (job?.gamesSummary || []).length;
+    if (job && job.status === 'done' && totalDone > 0 && ls.currentGameNo > totalDone) {
+      showLiveSeriesFinale();
+      return;
+    }
+    if (job && job.status === 'done' && totalDone >= ls.currentGameNo && !ls.fetchingGames.has(ls.currentGameNo)) {
+      fetchLiveSeriesGamePack(ls, ls.currentGameNo);
+    }
+    showLiveSeriesLoadingStage();
+  }
+
+  function playLiveSeriesGame(ls, gameObj) {
+    const pack = gameObj.pack;
+    stopPlayerLoop();
+    ls.inGamePlayback = true;
+    ls.inIntermission = false;
+    state.liveHeader = pack.header;
+    state.killFeed = [];
+    state.feedEvents = [];
+    resetOverlayBanner();
+    $('highlightToastBar')?.classList.add('hidden');
+    hideMatchLoadingStage();
+
+    player.isReplay = false;
+    player.paused = false;
+    player.gameKey = `live:${ls.jobId}:${gameObj.gameNo}`;
+    player.speed = ls.speed || 1;
+    setupPackPlaybackState(pack);
+
+    let startIdx = 0;
+    if (ls.initialSeekSec > 0 && pack.frames.length > 2) {
+      startIdx = Math.min(Math.max(0, pack.frames.length - 10), Math.floor(ls.initialSeekSec * (pack.fps || 15)));
+      ls.initialSeekSec = 0;
+      const fStart = getUnpackedFrame(startIdx);
+      if (fStart) processEventsAtTime(fStart.t, true);
+    }
+    player.anchorFrame = startIdx;
+    player.anchorMs = performance.now();
+
+    renderMatchHeader();
+    initTelemetryDom(pack.header);
+    renderKillFeed();
+    window.ArenaRenderer?.resetEffects(pack.header);
+    renderXRayHudBar();
+    startRafLoop();
+  }
+
+  function onLiveSeriesGameEnded({ immediateNext = false } = {}) {
+    const ls = state.liveSeries;
+    if (!ls || ls.finishedPlayback) return;
+    stopPlayerLoop();
+    ls.inGamePlayback = false;
+
+    if (player.pack && player.pack.frames.length) {
+      flushRemainingSfx();
+      const last = getUnpackedFrame(player.pack.frames.length - 1);
+      if (last) {
+        processEventsAtTime(last.t + 1, true);
+        state.liveFrame = decorateFrameWithWalls(last);
+        window.renderArenaCanvas($('arenaCanvas'), state.liveHeader, state.liveFrame);
+        renderMatchTelemetry();
+        renderKillFeed();
+      }
+    }
+
+    const gNo = ls.currentGameNo;
+    const gSum = ls.games.get(gNo) || (ls.job?.gamesSummary || []).find(x => x.gameNo === gNo);
+    if (gSum && !ls.countedGames.has(gNo)) {
+      ls.countedGames.add(gNo);
+      if (gSum.winnerSide === 'challenger') ls.watchedWins.challenger += 1;
+      else if (gSum.winnerSide === 'defender') ls.watchedWins.defender += 1;
+      else ls.watchedWins.draws += 1;
+    }
+    renderMatchHeader();
+
+    const job = ls.job;
+    const summaries = job?.gamesSummary || [];
+    const isSeriesEnd = Boolean(job && job.status === 'done' && gNo >= summaries.length);
+    if (isSeriesEnd) {
+      showLiveSeriesFinale();
+      return;
+    }
+
+    if (immediateNext) {
+      ls.inIntermission = false;
+      ls.currentGameNo = gNo + 1;
+      advanceLiveSeriesState();
+      return;
+    }
+
+    const banner = $('gameOverlayBanner');
+    if (banner) {
+      banner.classList.remove('is-finale', 'is-lose');
+      if (ls.kind === 'ladder') {
+        const resTxt = gSum?.winnerSide === 'challenger'
+          ? `红方 ${job?.challengerNickname || '挑战者'} 获胜`
+          : gSum?.winnerSide === 'defender'
+            ? `蓝方 ${job?.defenderDisplayTank || job?.defenderNickname || '守擂者'} 获胜`
+            : '平局';
+        const nextHint = gNo % 2 === 1 ? '同图正反换边战' : '新随机种子迷宫';
+        banner.textContent = `第 ${gNo} 局 · ${resTxt}（比分 ${ls.watchedWins.challenger} : ${ls.watchedWins.defender}）· 即将进入第 ${gNo + 1} 局（${nextHint}）`;
+      } else {
+        const wName = gSum?.winnerNickname || (gSum?.timedOut ? '到时混战结算' : '同归于尽');
+        banner.textContent = `第 ${gNo}/${job?.rounds || 9} 局结束 · ${gSum?.winnerNickname ? `独胜：${wName}` : wName} · 即将进入第 ${gNo + 1} 局（席位轮换）`;
+      }
+      banner.classList.remove('hidden');
+    }
+
+    ls.inIntermission = true;
+    clearTimeout(ls.intermissionTimer);
+    ls.intermissionTimer = setTimeout(() => {
+      if (state.liveSeries !== ls) return;
+      ls.inIntermission = false;
+      ls.currentGameNo = gNo + 1;
+      advanceLiveSeriesState();
+    }, 1250);
+  }
+
+  function skipCurrentLiveSeriesGame() {
+    const ls = state.liveSeries;
+    if (!ls || ls.finishedPlayback) return;
+    if (ls.inIntermission) {
+      clearTimeout(ls.intermissionTimer);
+      ls.inIntermission = false;
+      ls.currentGameNo += 1;
+      advanceLiveSeriesState();
+      return;
+    }
+    if (ls.inGamePlayback) {
+      onLiveSeriesGameEnded({ immediateNext: true });
+    }
+  }
+
+  function fastSettleLiveSeries() {
+    const ls = state.liveSeries;
+    if (!ls || ls.finishedPlayback) return;
+    stopPlayerLoop();
+    clearTimeout(ls.intermissionTimer);
+    ls.inGamePlayback = false;
+    ls.inIntermission = false;
+    ls.fastForwardToEnd = true;
+    advanceLiveSeriesState();
+  }
+
+  function showLiveSeriesFinale() {
+    const ls = state.liveSeries;
+    if (!ls) return;
+    stopPlayerLoop();
+    clearTimeout(ls.intermissionTimer);
+    ls.inGamePlayback = false;
+    ls.inIntermission = false;
+    ls.finishedPlayback = true;
+    hideMatchLoadingStage();
+    renderMatchHeader();
+
+    const job = ls.job || {};
+    const banner = $('gameOverlayBanner');
+    if (!banner) return;
+
+    if (ls.kind === 'ladder') {
+      const doneMode = normalizeClientLadderMode(job.ladderMode || ladder.mode);
+      if (ls.isOwner) {
+        ladder.recordsByMode[doneMode] = null;
+        loadLadder();
+        loadLadderRecord(true, doneMode);
+      } else {
+        loadLadder();
+      }
+
+      const won = Boolean(job.succeeded);
+      let outcomeVerb = won ? '攻擂成功' : '攻擂未果';
+      let rankLine = '';
+      if (job.challengeType === 'gatekeeper') {
+        outcomeVerb = won ? '闯关成功' : '闯关未过';
+        rankLine = won ? `已正式入榜第 #${job.rankAfter} 名` : '未能击败守门员 Fable v2';
+      } else if (job.challengeType === 'self_upgrade') {
+        outcomeVerb = won ? '守擂更新成功' : '保留原守擂代码';
+        rankLine = won ? '本赛道第 #1 名守擂代码已替换为新版' : '新版胜场未超旧版，原守擂代码不变';
+      } else {
+        rankLine = won ? `本赛道名次升至第 #${job.rankAfter} 名` : '守擂方防守成功，名次保持不变';
+      }
+      const totalPlayed = (job.gamesSummary || []).length || ls.currentGameNo;
+      const subParts = [
+        rankLine,
+        `共战 ${totalPlayed} 局${job.draws ? `（平 ${job.draws}）` : ''}${job.earlyStopped ? ' · 先胜 6 局提前决胜' : ''}`,
+      ];
+
+      banner.classList.add('is-finale');
+      banner.classList.toggle('is-lose', !won);
+      banner.innerHTML = `
+        <span class="finale-eyebrow">${escapeHtml(ladderTrackName(doneMode))} · 实况终局结算</span>
+        <div class="finale-title">${won ? '🏆' : '🛡️'} ${outcomeVerb} · ${escapeHtml(job.challengerNickname || '挑战者')} ${job.challengerWins ?? 0} : ${job.defenderWins ?? 0} ${escapeHtml(job.defenderDisplayTank || job.defenderNickname || '守擂者')}</div>
+        <div class="finale-sub">${escapeHtml(subParts.filter(Boolean).join(' · '))}</div>
+        <div class="finale-actions">
+          <button type="button" id="btnFinaleReplay" class="btn-primary btn-sm">留在赛场自由复盘</button>
+          ${ls.isOwner ? '<button type="button" id="btnFinaleCopyDiag" class="btn-accent btn-sm">复制 AI 诊断迭代 Prompt</button>' : ''}
+          <button type="button" id="btnFinaleBack" class="btn-xs">返回天梯榜单</button>
+        </div>`;
+      banner.classList.remove('hidden');
+
+      $('btnFinaleReplay').onclick = () => convertLiveSeriesToReplay(ls);
+      if ($('btnFinaleCopyDiag')) {
+        $('btnFinaleCopyDiag').onclick = async () => {
+          try {
+            let rec = ladder.recordsByMode[doneMode];
+            if (!rec || rec.challengeId !== ls.jobId) {
+              await loadLadderRecord(true, doneMode);
+              rec = ladder.recordsByMode[doneMode];
+            }
+            if (!rec?.diagnosticMarkdown) throw new Error('诊断报告正在生成或暂无内容，请稍后再试');
+            await copyText(rec.diagnosticMarkdown);
+            toast('已复制诊断报告与 AI 迭代 Prompt');
+          } catch (err) {
+            toast(err.message, true);
+          }
+        };
+      }
+      $('btnFinaleBack').onclick = () => exitLiveSeriesBroadcast({ keepBackgroundPolling: false });
+    } else {
+      loadFfaLadder();
+      const settlement = Array.isArray(job.settlement) ? job.settlement : [];
+      const chRow = settlement.find(r => r.nickname === job.challengerNickname && !r.isBuiltin) || settlement[0] || null;
+      const top3 = settlement.slice(0, 3).map((r, i) => `#${i + 1} ${r.nickname}(${r.points}分)`).join(' · ');
+      const good = !chRow || chRow.delta >= 0;
+      const dTxt = chRow ? `${chRow.delta >= 0 ? '+' : ''}${chRow.delta} 分（新积分 ${chRow.newRating}）` : '';
+
+      banner.classList.add('is-finale');
+      banner.classList.toggle('is-lose', !good);
+      banner.innerHTML = `
+        <span class="finale-eyebrow">${escapeHtml(FFA_TITLES[job.mode] || '九人混战天梯')} · ${job.rounds || 9} 局 Elo 结算</span>
+        <div class="finale-title">🏁 ${chRow ? `${escapeHtml(chRow.nickname)} 位列系列赛第 #${chRow.seriesPlace} 名 · Elo ${escapeHtml(dTxt)}` : `${job.rounds || 9} 局九人混战完赛`}</div>
+        <div class="finale-sub">${escapeHtml(top3 || '全部轮次已完成多人对比分结算')}</div>
+        <div class="finale-actions">
+          <button type="button" id="btnFinaleReplay" class="btn-primary btn-sm">留在赛场自由复盘</button>
+          <button type="button" id="btnFinaleBack" class="btn-xs">返回九人混战榜</button>
+        </div>`;
+      banner.classList.remove('hidden');
+
+      $('btnFinaleReplay').onclick = () => convertLiveSeriesToReplay(ls);
+      $('btnFinaleBack').onclick = () => exitLiveSeriesBroadcast({ keepBackgroundPolling: false });
+    }
+  }
+
+  async function convertLiveSeriesToReplay(ls) {
+    if (!ls) return;
+    const total = (ls.job?.gamesSummary || []).length;
+    try {
+      const missing = [];
+      for (let i = 1; i <= total; i++) {
+        if (!ls.games.has(i)) missing.push(i);
+      }
+      if (missing.length > 0) {
+        toast('正在补齐完整小局帧数据...');
+        await Promise.all(missing.map(async gNo => {
+          const url = ls.kind === 'ffa'
+            ? `/api/ffa-ladder/jobs/${encodeURIComponent(ls.jobId)}/games/${gNo}`
+            : `/api/ladder/jobs/${encodeURIComponent(ls.jobId)}/games/${gNo}`;
+          const bundle = await api(url).catch(() => null);
+          if (bundle?.pack) ls.games.set(gNo, bundle);
+        }));
+      }
+      const gamesList = Array.from(ls.games.values()).sort((a, b) => a.gameNo - b.gameNo);
+      if (!gamesList.length) {
+        if (ls.kind === 'ffa') {
+          exitLiveSeriesBroadcast({ keepBackgroundPolling: false, suppressNav: true });
+          await playFfaBundle(`/api/ffa-ladder/replay/${encodeURIComponent(ls.jobId)}`, '正在通过动作磁带重建 60fps 回放...');
+          return;
+        }
+        exitLiveSeriesBroadcast({ keepBackgroundPolling: false, suppressNav: true });
+        await playHistoricalLadderChallenge(ls.jobId);
+        return;
+      }
+      const prefix = ls.kind === 'ffa' ? 'FFA' : 'LH';
+      const retView = ls.returnView;
+      const targetG = gamesList.some(g => g.gameNo === ls.currentGameNo) ? ls.currentGameNo : gamesList[gamesList.length - 1].gameNo;
+      loadSeriesIntoReplayCache(prefix, gamesList);
+      clearLiveSeriesTimers();
+      state.liveSeries = null;
+      state.replayReturnView = retView;
+      startReplay(prefix, targetG);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  function exitLiveSeriesBroadcast({ keepBackgroundPolling = true, suppressNav = false } = {}) {
+    const ls = state.liveSeries;
+    if (!ls) return;
+    clearLiveSeriesTimers();
+    stopPlayerLoop();
+    resetOverlayBanner();
+    hideMatchLoadingStage();
+    const { kind, jobId, isOwner, job, returnView } = ls;
+    state.liveSeries = null;
+    state.ladderReplay = false;
+    state.replayReturnView = '';
+
+    const stillRunning = !job || job.status === 'queued' || job.status === 'running';
+    if (keepBackgroundPolling && isOwner && stillRunning) {
+      if (kind === 'ladder') startLadderPolling(jobId, job);
+      else if (kind === 'ffa') pollFfaJob(jobId);
+      toast('已切回后台推演，你随时可再次点击进入实况赛场');
+    }
+
+    if (!suppressNav) {
+      if (returnView === 'viewFfaLadder') openFfaLadderView();
+      else openLadderView();
+    }
   }
 
   // ══════════════════════════ 64×64 DIY 坦克涂装工作台 ══════════════════════════
