@@ -523,7 +523,6 @@ class FfaLadderManager {
         gameNo: r,
         powerupsOn: job.powerupsOn,
         magazineOn: job.magazineOn,
-        dynamicZoneOn: true,
         overtimeOn: false,
         maxGameSec: this.maxGameSec,
         mapSize: '9x9',
@@ -575,7 +574,6 @@ class FfaLadderManager {
           maxGameSec: this.maxGameSec,
           powerupsOn: job.powerupsOn,
           magazineOn: job.magazineOn,
-          dynamicZoneOn: true,
           durationSec: gameRes.durationSec,
           timedOut: gameRes.timedOut,
           winnerId: gameRes.winnerId,
@@ -704,7 +702,6 @@ class FfaLadderManager {
         gameNo: r,
         powerupsOn,
         magazineOn,
-        dynamicZoneOn: true,
         overtimeOn: false,
         maxGameSec: 50,
         mapSize: '9x9',
@@ -714,7 +711,7 @@ class FfaLadderManager {
       const header = {
         roundNo: 1, gameNo: r, totalGames: 3, seed, cols: gameRes.cols, rows: gameRes.rows,
         board: gameRes.board, walls: gameRes.walls, rosterColors: gameRes.rosterColors,
-        maxGameSec: 50, powerupsOn, magazineOn, dynamicZoneOn: true,
+        maxGameSec: 50, powerupsOn, magazineOn,
         durationSec: gameRes.durationSec, timedOut: gameRes.timedOut, winnerId: gameRes.winnerId,
         players: order.map(p => ({ seatId: p.seatId, nickname: p.nickname, tankName: p.nickname, baseModel: p.baseModel, version: 1 })),
       };

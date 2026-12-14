@@ -12,7 +12,7 @@ arena-app/
 │   ├── ladder_manager.js     # 1v1 三赛道阶梯天梯（标准/无道具/有限弹仓、向上攻擂、7 天 Action Tape 60fps 守擂回放归档）
 │   ├── ffa_ladder_manager.js # 常驻九人 9×9 异步混战 Elo 天梯（三赛道、9 档官方 AI 陪练补位、逐局轮座、成对对比 Elo）
 │   ├── community_store.js    # 64×64 DIY 坦克皮肤零依赖 PNG 存储 & 持口令认证发布的战车开源展厅
-│   ├── sim_engine.js         # 隔离物理引擎封装、可选有限弹仓、平滑动态缩圈 obs.zone、3s 道具落点预告、Action Tape 60fps 录像重建
+│   ├── sim_engine.js         # 隔离物理引擎封装、可选有限弹仓、3s 道具落点预告、拆墙护盾、Action Tape 60fps 录像重建
 │   ├── sim_worker.js         # Worker Thread 执行单元（运行 QuickJS+V8 preflight 与 runGame，含 resourceLimits）
 │   ├── qjs_bridge.js         # QuickJS WASM (0.32.0) 硬隔离沙盒（32 MiB 堆内存 + 256 KiB 栈 + 多阶段高压帧预检）
 │   ├── ai_sandbox.js         # 双层安全沙盒（QuickJS WASM 硬隔离预检 + Node vm DONT_CONTEXTIFY 稳态推演与 40 次超时熔断）
@@ -22,7 +22,7 @@ arena-app/
 │   ├── index.html            # 多模式入口（多人房间/1v1三榜天梯/九人混战Elo/开源展厅）、64×64 换肤工坊与页脚署名
 │   ├── styles.css            # 深色对战平台样式体系与 ≤768px / ≤520px 手机端自适应排版
 │   ├── skin_spec.js          # 前后端共用的 64×64 坦克皮肤遮罩规范（强制保留 32.5% 席位色窗与炮口通道，防隐身皮）
-│   ├── arena_canvas.js       # 离屏静态迷宫缓存、60fps 插值、DIY 皮肤/头顶分格弹药条/动态缩圈/3s 道具预告环/护盾渲染
+│   ├── arena_canvas.js       # 离屏静态迷宫缓存、60fps 插值、DIY 皮肤/头顶分格弹药条/3s 道具预告环/护盾渲染
 │   ├── replay_exporter.js    # 零服务器流量独立 .html 回放页打包器 & 1280×720 .mp4/.webm 浏览器端含音效录屏器
 │   └── app.js                # WS 同步、Action Tape 60fps 历史回放、单帧步进（-1/+1帧）、点击高亮追踪与 IndexedDB 缓存
 ├── docs/                     # 赛程规则、代码规范、引导手册、提示词模板及整理后的 Word 手册 (.docx)

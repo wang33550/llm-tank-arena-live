@@ -710,7 +710,7 @@
           : pwrOn
             ? `<span class="meta-pill">标准道具赛（含3s落点预告）</span>`
             : `<span class="meta-pill pure">无道具 · 纯主炮</span>`,
-        `<span class="meta-pill">常规 ${room.config.maxGameSec}s + 动态缩圈</span>`,
+        `<span class="meta-pill">常规 ${room.config.maxGameSec}s</span>`,
         `<span class="meta-pill">地形 ${effBoard.cols}×${effBoard.rows}</span>`,
       ];
       if (room.config.overtimeOn !== false) {
@@ -1414,8 +1414,7 @@
       rays: raw[7] || [],
       debris: raw[8] || [],
       wbLines: raw[9] || [],
-      zone: raw[10] || null,
-      powerupPreview: raw[11] || null,
+      powerupPreview: Array.isArray(raw[10]) && raw[10].length === 3 ? raw[10] : (Array.isArray(raw[11]) && raw[11].length === 3 ? raw[11] : null),
     };
     player.unpacked[idx] = obj;
     return obj;
@@ -1510,7 +1509,6 @@
       rays: src.rays,
       debris: src.debris,
       wbLines: src.wbLines || [],
-      zone: src.zone || null,
       powerupPreview: src.powerupPreview || null,
     };
   }
@@ -3461,7 +3459,7 @@
           : `<span class="meta-pill">随机道具 + 3秒落点预告</span>`,
       `<span class="meta-pill">${rules.pairsCount || 5} 组地图 × 正反换边 = ${rules.maxGames || 10} 局</span>`,
       `<span class="meta-pill">先胜 ${rules.earlyStopWins || 6} 局提前结束</span>`,
-      `<span class="meta-pill">地形 ${String(rules.mapSize || '7x7').replace('x', '×')} + 动态缩圈</span>`,
+      `<span class="meta-pill">地形 ${String(rules.mapSize || '7x7').replace('x', '×')}</span>`,
       `<span class="meta-pill ok">QuickJS 32MB 沙盒在线</span>`,
     ].join('');
 

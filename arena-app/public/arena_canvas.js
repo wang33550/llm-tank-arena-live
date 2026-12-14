@@ -867,35 +867,6 @@
 
     const tSec = frame?.t || 0;
 
-    // Dynamic Shrinking Zone (waiting=0, warning=1, shrinking=2, final=3)
-    if (Array.isArray(frame?.zone) && frame.zone[3] >= 1) {
-      const [zx, zy, zr, zPhase, tx, ty, tr] = frame.zone;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(b.x0, b.y0, bw, bh);
-      ctx.arc(zx, zy, Math.max(8, zr), 0, Math.PI * 2, true);
-      ctx.fillStyle = zPhase === 3 ? 'rgba(229, 83, 75, 0.13)' : 'rgba(240, 164, 58, 0.09)';
-      ctx.fill('evenodd');
-
-      if ((zPhase === 1 || zPhase === 2) && tr > 0) {
-        ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([6, 5]);
-        ctx.beginPath();
-        ctx.arc(tx, ty, tr, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      if (zPhase >= 2) {
-        ctx.setLineDash([]);
-        ctx.strokeStyle = zPhase === 3 ? 'rgba(239, 68, 68, 0.82)' : 'rgba(245, 158, 11, 0.82)';
-        ctx.lineWidth = 2.1;
-        ctx.beginPath();
-        ctx.arc(zx, zy, Math.max(8, zr), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
     // 3-Second Powerup Drop Preview Ring
     if (Array.isArray(frame?.powerupPreview) && frame.powerupPreview.length >= 3) {
       const [px, py, remSec] = frame.powerupPreview;

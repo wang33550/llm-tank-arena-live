@@ -82,8 +82,7 @@
       rays: raw[7] || [],
       debris: raw[8] || [],
       wbLines: raw[9] || [],
-      zone: raw[10] || null,
-      powerupPreview: raw[11] || null,
+      powerupPreview: Array.isArray(raw[10]) && raw[10].length === 3 ? raw[10] : (Array.isArray(raw[11]) && raw[11].length === 3 ? raw[11] : null),
     };
     if (cacheArr) cacheArr[idx] = obj;
     return obj;
@@ -152,7 +151,6 @@
       rays: src.rays,
       debris: src.debris,
       wbLines: src.wbLines || [],
-      zone: src.zone || null,
       powerupPreview: src.powerupPreview || null,
     };
     if (includeVels && b0.length && b0.length === b1.length) {

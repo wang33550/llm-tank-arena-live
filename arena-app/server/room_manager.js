@@ -63,11 +63,8 @@ function packGameForClient(header, gameResult, fps = 30) {
       f.rays || [],
       f.debris || [],
     ];
-    if ((f.wbLines && f.wbLines.length) || f.zone || f.powerupPreview) {
+    if ((f.wbLines && f.wbLines.length) || f.powerupPreview) {
       arr.push(f.wbLines || []);
-    }
-    if (f.zone || f.powerupPreview) {
-      arr.push(f.zone || null);
     }
     if (f.powerupPreview) {
       arr.push(f.powerupPreview);
@@ -428,7 +425,6 @@ class RoomManager {
         maxGameSec,
         powerupsOn: opts.powerupsOn !== false,
         magazineOn: Boolean(opts.magazineOn),
-        dynamicZoneOn: opts.dynamicZoneOn !== false,
         progressiveScoring: !!opts.progressiveScoring,
         overtimeOn: opts.overtimeOn !== false,
         overtimeMaxSec,
@@ -655,12 +651,10 @@ class RoomManager {
     }
     const nextOn = powerupsOnRaw !== undefined ? Boolean(powerupsOnRaw) : room.config.powerupsOn;
     const nextMag = extra && extra.magazineOn !== undefined ? Boolean(extra.magazineOn) : Boolean(room.config.magazineOn);
-    const nextZone = extra && extra.dynamicZoneOn !== undefined ? Boolean(extra.dynamicZoneOn) : (room.config.dynamicZoneOn !== false);
     let resetReadyCount = 0;
-    if (room.config.powerupsOn !== nextOn || Boolean(room.config.magazineOn) !== nextMag || (room.config.dynamicZoneOn !== false) !== nextZone) {
+    if (room.config.powerupsOn !== nextOn || Boolean(room.config.magazineOn) !== nextMag) {
       room.config.powerupsOn = nextOn;
       room.config.magazineOn = nextMag;
-      room.config.dynamicZoneOn = nextZone;
       for (const s of room.seats) {
         if (s.playerToken && s.ready) {
           s.ready = false;
@@ -672,7 +666,6 @@ class RoomManager {
         type: 'rules_updated',
         powerupsOn: nextOn,
         magazineOn: nextMag,
-        dynamicZoneOn: nextZone,
         resetReadyCount,
       });
       this.broadcastRoomState(room);
@@ -680,7 +673,6 @@ class RoomManager {
     return {
       powerupsOn: room.config.powerupsOn,
       magazineOn: Boolean(room.config.magazineOn),
-      dynamicZoneOn: room.config.dynamicZoneOn !== false,
       resetReadyCount,
     };
   }
@@ -930,7 +922,6 @@ class RoomManager {
       maxGameSec: room.config.maxGameSec,
       powerupsOn: room.config.powerupsOn !== false,
       magazineOn: Boolean(room.config.magazineOn),
-      dynamicZoneOn: room.config.dynamicZoneOn !== false,
       roundWeight,
       priorScores,
       players: playersPayload.map(p => ({
@@ -977,7 +968,6 @@ class RoomManager {
           gameNo: gNo,
           powerupsOn: room.config.powerupsOn,
           magazineOn: Boolean(room.config.magazineOn),
-          dynamicZoneOn: room.config.dynamicZoneOn !== false,
           roundWeight,
           maxGameSec: room.config.maxGameSec,
           mapSize: room.config.mapSize || 'auto',

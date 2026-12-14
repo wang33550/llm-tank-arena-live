@@ -310,11 +310,6 @@ function buildPatchedEngineSource(playerCount, cols, rows, opts = {}) {
   const slotsArr = Array.from({ length: nMax }, (_, i) => i + 1);
   const dynPN = Math.ceil((Math.max(cols, rows) + 2) * 72 / 15);
   const magazineOn = Boolean(opts.magazineOn);
-  const dynamicZoneOn = opts.dynamicZoneOn !== false && !opts.overtime;
-  const maxGameSec = Number(opts.maxGameSec) || MAX_GAME_SEC;
-  const zoneWarnAt = maxGameSec <= 60 ? 14 : 30;
-  const zoneStartAt = maxGameSec <= 60 ? 18 : 35;
-  const zoneEndAt = maxGameSec <= 60 ? 32 : 55;
   const pwpInterval = opts.overtime ? 4 : 12;
 
   let src = BASE_GAME_SOURCE;
@@ -366,7 +361,7 @@ function applyLayout(wide) {
     );
   }
 
-  // Upgrade newTank & startRound with magazine state, dynamic zone state, and powerup preview state
+  // Upgrade newTank & startRound with magazine state and powerup preview state
   src = src.replace(
     /function newTank\(id\) \{[\s\S]*?\r?\n\}/,
     `function newTank(id) {
@@ -377,80 +372,13 @@ function applyLayout(wide) {
     hudFrame: 0, fired: 0, reloadPending: false, rcm: false, color: G.colors[id],
     gatT: 0, gatShots: 0, lives: G.lives[id] || 1, respawning: false, shieldT: 0,
     ammo: 6, capacity: 6, magCooldown: 0, magReloadT: 0, magReloadDur: 0.7, magEmptyReload: false,
-    speedScale: 1,
   };
 }`
   );
 
   src = src.replace(
     /function startRound\(\) \{[\s\S]*?attachControllers\(\);\r?\n\}/,
-    `function initDynamicZone() {
-  const cx = (INNER.x0 + INNER.x1) / 2, cy = (INNER.y0 + INNER.y1) / 2;
-  const initR = Math.round(Math.hypot(BOARD_W, BOARD_H) / 2 * 10) / 10;
-  const finR = Math.max(72, Math.round(1.5 * TILE * 10) / 10);
-  const rate = Number(((initR - finR) / Math.max(1, ${zoneEndAt} - ${zoneStartAt})).toFixed(2));
-  return {
-    enabled: ${dynamicZoneOn ? 'true' : 'false'},
-    x: cx, y: cy, radius: initR,
-    initX: cx, initY: cy, initRadius: initR,
-    finalRadius: finR,
-    warnTime: ${zoneWarnAt}, startTime: ${zoneStartAt}, endTime: ${zoneEndAt},
-    shrinkRate: rate, outsideScale: 0.6,
-    phase: 'waiting', target: null,
-  };
-}
-function pickFairFinalZone() {
-  const live = R.tanks.filter(t => t.alive);
-  const cellOf = o => clamp(Math.floor((o.x - (INNER.x0 + 1)) / TILE), 0, COLS - 1) * ROWS + clamp(Math.floor((o.y - (INNER.y0 + 1)) / TILE), 0, ROWS - 1);
-  const dists = live.map(o => mazeSteps(R.maze, cellOf(o)));
-  const g = R.maze.g;
-  const scored = [];
-  for (let i = 0; i < COLS; i++) {
-    for (let j = 0; j < ROWS; j++) {
-      const idx = i * ROWS + j;
-      const exits = (!g[i + 1][j].has('D') ? 1 : 0) + (!g[i][j].has('D') ? 1 : 0) + (!g[i][j + 1].has('R') ? 1 : 0) + (!g[i][j].has('R') ? 1 : 0);
-      const isEdge = i === 0 || j === 0 || i === COLS - 1 || j === ROWS - 1;
-      let score = exits * 4 - (isEdge ? 7 : 0);
-      if (dists.length >= 1) {
-        const ds = dists.map(d => (d[idx] === Infinity ? COLS + ROWS : d[idx]));
-        const maxD = Math.max(...ds), minD = Math.min(...ds);
-        score -= (maxD - minD) * 2.2 + maxD * 0.8 + (minD === 0 ? 4 : 0);
-      }
-      scored.push({ i, j, score });
-    }
-  }
-  scored.sort((a, b) => b.score - a.score);
-  const best = scored[0] ? scored[0].score : 0;
-  const pool = scored.filter(c => c.score >= best - 2.5);
-  const chosen = pool[Math.floor(Math.random() * pool.length)] || { i: Math.floor(COLS / 2), j: Math.floor(ROWS / 2) };
-  return { x: cellX(chosen.i), y: cellY(chosen.j), radius: R.zone.finalRadius };
-}
-function stepDynamicZone() {
-  const z = R.zone;
-  if (!z || !z.enabled) return;
-  if (R.time >= z.warnTime && !z.target) {
-    z.target = pickFairFinalZone();
-  }
-  if (R.time < z.warnTime) {
-    z.phase = 'waiting';
-  } else if (R.time < z.startTime) {
-    z.phase = 'warning';
-  } else if (R.time < z.endTime) {
-    z.phase = 'shrinking';
-    const k = clamp((R.time - z.startTime) / Math.max(0.001, z.endTime - z.startTime), 0, 1);
-    z.x = z.initX + (z.target.x - z.initX) * k;
-    z.y = z.initY + (z.target.y - z.initY) * k;
-    z.radius = z.initRadius + (z.target.radius - z.initRadius) * k;
-  } else {
-    z.phase = 'final';
-    if (z.target) { z.x = z.target.x; z.y = z.target.y; z.radius = z.target.radius; }
-  }
-  for (const t of R.tanks) {
-    if (!t.alive) { t.speedScale = 1; continue; }
-    t.speedScale = dist(t.x, t.y, z.x, z.y) > z.radius ? z.outsideScale : 1;
-  }
-}
-function stepTankMagazine(t, dt) {
+    `function stepTankMagazine(t, dt) {
   if (!G.magazineOn || !t.alive) return;
   if (t.magCooldown > 0) t.magCooldown = Math.max(0, t.magCooldown - dt);
   if (t.ammo < t.capacity) {
@@ -496,10 +424,9 @@ function startRound() {
     tanks: [], bullets: [], missiles: [], mines: [], powerups: [], frags: [], debris: [], rays: [],
     lasers: [], wbLines: {}, shake: 0, shakeT: 0, ending: false, frozen: false,
     drawActive: false, rayTarget: 2, rayTargetPos: [0, 0], powerupT: 0, nextPowerup: null,
-    ai: null, pathGrids: {}, kills: perSlot(0), winner: null, zone: null,
+    ai: null, pathGrids: {}, kills: perSlot(0), winner: null,
     _tapeTick: 0, _lastTickMasks: [],
   };
-  R.zone = initDynamicZone();
   G.roundNo++;
   const n2 = Math.max(G.mode, 2);
   for (let i = 1; i <= n2; i++) R.tanks.push(newTank(i));
@@ -582,23 +509,7 @@ function startRound() {
   later(0.2,`
   );
 
-  // Apply zone speedScale cleanly in carTick & controlTank
-  src = src.replace(
-    /if \(up && !down\) t\.s = Math\.min\(125, t\.s \+ 200 \* dt\);\r?\n  if \(down && !up\) t\.s = Math\.max\(-125, t\.s - 200 \* dt\);/,
-    `const maxSpd = 125 * (t.speedScale || 1);
-  if (up && !down) t.s = Math.min(maxSpd, t.s + 200 * dt);
-  if (down && !up) t.s = Math.max(-maxSpd, t.s - 200 * dt);
-  if (t.s > maxSpd) t.s = maxSpd;
-  if (t.s < -maxSpd) t.s = -maxSpd;`
-  );
-  src = src.replace(
-    /if \(inp\.pressed\('up'\)\) t\.s = 125;\r?\n  if \(inp\.pressed\('down'\)\) t\.s = -125;/,
-    `const pressSpd = 125 * (t.speedScale || 1);
-  if (inp.pressed('up')) t.s = pressSpd;
-  if (inp.pressed('down')) t.s = -pressSpd;`
-  );
-
-  // Enrich observe() with magazineOn, zone, powerupPreview, and per-tank ammo/reload/shield/speedScale
+  // Enrich observe() with magazineOn, powerupPreview, and per-tank ammo/reload/shield
   src = src.replace(
     /function observe\(me\) \{[\s\S]*?\r?\n\}/,
     `function tankCanFireNow(t) {
@@ -611,16 +522,6 @@ function startRound() {
 function observe(me) {
   const r1 = v => (Math.round(v * 10) / 10) || 0;
   const seen = id => !ally(me.id, id);
-  const z = R.zone;
-  const zoneObs = z && z.enabled ? {
-    x: r1(z.x), y: r1(z.y), radius: r1(z.radius),
-    phase: z.phase,
-    next: (z.phase === 'warning' || z.phase === 'shrinking') && z.target
-      ? { x: r1(z.target.x), y: r1(z.target.y), radius: r1(z.target.radius) }
-      : null,
-    startTime: z.startTime, endTime: z.endTime, finalRadius: z.finalRadius,
-    shrinkRate: z.shrinkRate, outsideScale: z.outsideScale,
-  } : null;
   const previewObs = G.powerupsOn && R.nextPowerup
     ? { x: r1(R.nextPowerup.x), y: r1(R.nextPowerup.y), spawnIn: r1(Math.max(0, ${pwpInterval} - R.powerupT)) }
     : null;
@@ -629,14 +530,13 @@ function observe(me) {
     mode: G.teams ? R.tanks.filter(t => seen(t.id)).length : G.mode,
     powerupsOn: G.powerupsOn,
     magazineOn: !!G.magazineOn,
-    zone: zoneObs,
     powerupPreview: previewObs,
     board: { ...INNER }, cols: COLS, rows: ROWS, cell: TILE, origin: { x: BX + TILE / 2, y: BY + TILE / 2 },
     maze: R.maze.g.map(col => col.map(st => [...st].join(''))),
     walls: R.walls.rects.map(w => ({ x0: w.x0, y0: w.y0, x1: w.x1, y1: w.y1 })),
     tanks: R.tanks.filter(t => seen(t.id)).map(t => ({
       id: t.id, name: G.names[t.id], me: t === me, alive: t.alive, x: r1(t.x), y: r1(t.y), angle: r1(normDeg(t.a)),
-      speed: r1(t.s), speedScale: t.speedScale || 1,
+      speed: r1(t.s),
       weapon: t.anim, canFire: tankCanFireNow(t),
       ammo: G.magazineOn ? t.ammo : 6,
       capacity: G.magazineOn ? t.capacity : 6,
@@ -660,12 +560,11 @@ function observe(me) {
 }`
   );
 
-  // Update per-tick loop: zone + magazine + exact Action Tape capture + ExtendedMag pickup + 3s powerup preview
+  // Update per-tick loop: magazine + exact Action Tape capture + ExtendedMag pickup + 3s powerup preview
   src = src.replace(
     /R\.time \+= dt;\r?\n  runTimers\(\);\r?\n  if \(!R\.frozen\) \{\r?\n    for \(const t of R\.tanks\) \{\r?\n      if \(!t\.alive\) continue;\r?\n      if \(t\.ctrl\) runController\(t, dt\);\r?\n      controlTank\(t, dt\);\r?\n      stepAnim\(t, dt\);\r?\n      if \(t\.anim === 'Tribullet' && t\.fired === 5 && !t\.reloadPending\) \{ t\.reloadPending = true; later\(3, \(\) => \{ t\.fired = 0; t\.reloadPending = false; \}\); \}\r?\n    \}/,
     `R.time += dt;
   runTimers();
-  stepDynamicZone();
   for (const t of R.tanks) stepTankMagazine(t, dt);
   R._lastTickMasks = new Array(R.tanks.length).fill(0);
   if (!R.frozen) {
@@ -717,11 +616,9 @@ function observe(me) {
     /function spawnPowerup\(\) \{[\s\S]*?\r?\n\}/,
     `function pickPowerupSpot() {
   let x = cellX(0), y = cellY(0);
-  const preferInsideZone = R.zone && R.zone.enabled && R.zone.target && Math.random() < 0.67;
   for (let tries = 0; tries < 60; tries++) {
     x = cellX(Math.floor(Math.random() * COLS));
     y = cellY(Math.floor(Math.random() * ROWS));
-    if (preferInsideZone && tries < 36 && dist(x, y, R.zone.target.x, R.zone.target.y) > R.zone.target.radius) continue;
     const clash = R.powerups.some(o => dist(o.x, o.y, x, y) < 22) || R.tanks.some(t => t.alive && circleVsOBB(x, y, 11, tankOBB(t)));
     if (!clash) break;
   }
@@ -1295,18 +1192,6 @@ function runSimulationPhase({
         const wbLines = Object.values(R.wbLines || {})
           .filter(Boolean)
           .map(seg => [r1(seg[0]), r1(seg[1]), r1(seg[2]), r1(seg[3])]);
-        const z = R.zone;
-        const zoneSnap = z && z.enabled
-          ? [
-              r1(z.x),
-              r1(z.y),
-              r1(z.radius),
-              z.phase === 'final' ? 3 : z.phase === 'shrinking' ? 2 : z.phase === 'warning' ? 1 : 0,
-              z.target && (z.phase === 'warning' || z.phase === 'shrinking') ? r1(z.target.x) : 0,
-              z.target && (z.phase === 'warning' || z.phase === 'shrinking') ? r1(z.target.y) : 0,
-              z.target && (z.phase === 'warning' || z.phase === 'shrinking') ? r1(z.target.radius) : 0,
-            ]
-          : null;
         const pwpSnap = TT.G.powerupsOn && R.nextPowerup
           ? [r1(R.nextPowerup.x), r1(R.nextPowerup.y), r1(Math.max(0, (isOvertime ? 4 : 12) - R.powerupT))]
           : null;
@@ -1321,7 +1206,6 @@ function runSimulationPhase({
           rays: R.rays.map(s => [r1(s.x), r1(s.y), r1(s.a), r1(s.w)]),
           debris: R.debris.filter(d => d.ring).map(d => [r1(d.x), r1(d.y), r1(d.t / d.life)]),
           wbLines,
-          zone: zoneSnap,
           powerupPreview: pwpSnap,
         });
       }
@@ -1408,7 +1292,6 @@ function runGame(params, hooks = {}) {
     gameNo,
     powerupsOn = true,
     magazineOn = false,
-    dynamicZoneOn = true,
     roundWeight = 1.0,
     maxGameSec = MAX_GAME_SEC,
     mapSize = 'auto',
@@ -1437,7 +1320,6 @@ function runGame(params, hooks = {}) {
 
   const TT = createIsolatedEngine(count, cols, rows, seed, {
     magazineOn,
-    dynamicZoneOn,
     maxGameSec,
   });
   const sandboxedList = setupPlayersOnEngine(
@@ -1520,7 +1402,6 @@ function runGame(params, hooks = {}) {
       const otTT = createIsolatedEngine(survivors.length, otCols, otRows, seed + 7919, {
         overtime: true,
         magazineOn,
-        dynamicZoneOn: false,
       });
       const priorTimeoutsBySeat = new Map(survivors.map(s => [s.seatId, s.ai.metrics.timeouts || 0]));
       const otSandboxed = setupPlayersOnEngine(
@@ -1680,7 +1561,6 @@ function runGame(params, hooks = {}) {
     mapSize,
     powerupsOn: Boolean(powerupsOn),
     magazineOn: Boolean(magazineOn),
-    dynamicZoneOn: Boolean(dynamicZoneOn),
     overtimeOn: Boolean(overtimeOn),
     maxGameSec,
     overtimeMaxSec,
@@ -1707,7 +1587,6 @@ function runGame(params, hooks = {}) {
     rows,
     powerupsOn: Boolean(powerupsOn),
     magazineOn: Boolean(magazineOn),
-    dynamicZoneOn: Boolean(dynamicZoneOn),
     board: { ...TT.INNER },
     walls: initialWalls,
     wallSnapshots: accum.wallSnapshots,
@@ -1740,7 +1619,6 @@ function replayGameFromTape(tapeDoc, opts = {}) {
     gameNo: tapeDoc.gameNo || 1,
     powerupsOn: tapeDoc.powerupsOn !== false,
     magazineOn: Boolean(tapeDoc.magazineOn),
-    dynamicZoneOn: tapeDoc.dynamicZoneOn !== false,
     overtimeOn: tapeDoc.overtimeOn !== false,
     maxGameSec: Number(tapeDoc.maxGameSec) || MAX_GAME_SEC,
     overtimeMaxSec: tapeDoc.overtimeMaxSec,

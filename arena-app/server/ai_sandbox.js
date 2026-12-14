@@ -207,7 +207,6 @@ function buildDynamicObsPayload(obs) {
     mode: obs.mode,
     powerupsOn: obs.powerupsOn,
     magazineOn: Boolean(obs.magazineOn),
-    zone: obs.zone || null,
     powerupPreview: obs.powerupPreview || null,
     tanks: obs.tanks,
     self: selfTank,
@@ -445,8 +444,6 @@ function getStaticTestMaze(bx = 198.4593505859375, by = 31.57548522949219, tile 
 
 function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.57548522949219, tile = 72, powerupsOn = true, magazineOn = false) {
   const st = getStaticTestMaze(bx, by, tile);
-  const cx = (st.board.x0 + st.board.x1) / 2;
-  const cy = (st.board.y0 + st.board.y1) / 2;
   const isStage2 = frameIdx >= 30 && frameIdx < 90;
   const hasHeavyEntities = Boolean(powerupsOn && frameIdx >= 40 && frameIdx < 52);
   const isStage3 = frameIdx >= 90;
@@ -467,48 +464,6 @@ function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.575
     { x: bx + tile * 6, y: by + tile * 7 - (frameIdx % 45) * 2.1, vx: -135, vy: 140, r: powerupsOn && isStage2 ? 5.0 : 3.5, kind: powerupsOn && isStage2 ? 'large' : 'med', owner: 1, age: 0.9 },
   ];
 
-  const finalZone = { x: Number((cx + tile * 0.5).toFixed(1)), y: Number((cy - tile * 0.5).toFixed(1)), radius: 108 };
-  const zone = isStage3
-    ? {
-        x: finalZone.x,
-        y: finalZone.y,
-        radius: 108,
-        phase: 'final',
-        next: null,
-        startTime: 35,
-        endTime: 55,
-        finalRadius: 108,
-        shrinkRate: 17.58,
-        outsideScale: 0.6,
-      }
-    : isStage2
-      ? {
-          x: Number((cx + tile * 0.2).toFixed(1)),
-          y: Number((cy - tile * 0.2).toFixed(1)),
-          radius: 318.9,
-          phase: 'shrinking',
-          next: finalZone,
-          startTime: 35,
-          endTime: 55,
-          finalRadius: 108,
-          shrinkRate: 17.58,
-          outsideScale: 0.6,
-        }
-      : {
-          x: Number(cx.toFixed(1)),
-          y: Number(cy.toFixed(1)),
-          radius: 459.6,
-          phase: 'waiting',
-          next: null,
-          startTime: 35,
-          endTime: 55,
-          finalRadius: 108,
-          shrinkRate: 17.58,
-          outsideScale: 0.6,
-        };
-
-  const selfOutside = Math.hypot(meX - zone.x, meY - zone.y) > zone.radius;
-  const selfScale = selfOutside ? 0.6 : 1;
   const selfAmmo = magazineOn ? (isStage3 ? 0 : isStage2 ? 3 : 6) : 6;
   const selfCap = magazineOn && isStage2 && powerupsOn ? 8 : 6;
   const selfReloading = Boolean(magazineOn && isStage3);
@@ -521,7 +476,6 @@ function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.575
     mode: 2,
     powerupsOn: Boolean(powerupsOn),
     magazineOn: Boolean(magazineOn),
-    zone,
     powerupPreview: powerupsOn && isStage2 ? { x: bx + tile * 4.5, y: by + tile * 4.5, spawnIn: 1.4 } : null,
     board: st.board,
     cols: st.cols,
@@ -540,7 +494,6 @@ function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.575
         y: meY,
         angle: (frameIdx * 2) % 360,
         speed: 60,
-        speedScale: selfScale,
         weapon: powerupsOn && isStage2 && frameIdx % 25 === 0 ? 'GatlingGun' : 'Default',
         canFire: selfCanFire,
         ammo: selfAmmo,
@@ -561,7 +514,6 @@ function buildRealisticTestMazeObs(frameIdx, bx = 198.4593505859375, by = 31.575
         y: by + tile * 7,
         angle: 180,
         speed: 0,
-        speedScale: 1,
         weapon: 'Default',
         canFire: true,
         ammo: 6,

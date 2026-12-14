@@ -19,14 +19,14 @@ async function main() {
   const stk = runPreflight(`function f(n){ return f(n+1)+1; } function act(){ return { up: !!f(0) }; }`);
   assert.strictEqual(stk.ok, false, 'Stack overflow >256KB must fail');
 
-  const stage2Crash = runPreflight(`function act(obs){ if (obs.zone && obs.zone.phase === 'shrinking') return obs.badRef.boom(); return { up: true }; }`);
-  assert.strictEqual(stage2Crash.ok, false, 'Stage-2 t=43s shrinking zone bug must be caught');
+  const stage2Crash = runPreflight(`function act(obs){ if (obs.powerupPreview && obs.powerupPreview.spawnIn < 2) return obs.badRef.boom(); return { up: true }; }`);
+  assert.strictEqual(stage2Crash.ok, false, 'Stage-2 mid-game powerupPreview bug must be caught');
 
   const asyncCrash = runPreflight(`async function act(){ return { up: true }; }`);
   assert.strictEqual(asyncCrash.ok, false, 'Async Promise act must be rejected');
   console.log('   ✓ QuickJS WASM hard limits & multi-stage preflight verified');
 
-  console.log('2) Magazine mode + Dynamic Zone + 3s Powerup Preview + Bit-Exact Action Tape replay...');
+  console.log('2) Magazine mode + 3s Powerup Preview (no in-game shrinking zone) + Bit-Exact Action Tape replay...');
   const botA = fs.readFileSync(path.join(__dirname, '..', '..', 'ai', 'qwen.js'), 'utf8');
   const botB = fs.readFileSync(path.join(__dirname, '..', '..', 'ai', 'claude.js'), 'utf8');
   const g1 = runGame({
@@ -35,7 +35,6 @@ async function main() {
     gameNo: 1,
     powerupsOn: true,
     magazineOn: true,
-    dynamicZoneOn: true,
     maxGameSec: 40,
     mapSize: '7x7',
     frameStride: 1,
@@ -53,18 +52,18 @@ async function main() {
     JSON.parse(JSON.stringify(g1.frames[g1.frames.length - 1]))
   );
   assert.ok(g1.frames.some(f => f.tanks.some(t => t.ammo < t.capacity)), 'Expected magazine ammo consumption');
+  assert.ok(g1.frames.every(f => f.zone === undefined), 'Expected zero in-game shrinking zone frames');
 
-  // Verify 3s powerup preview & dynamic zone warning/shrinking on a 20s match
-  const spinBot = `TT.registerAI('spin', { act(obs){ return { left: true, fire: false }; } });`;
-  const gZone = runGame({
+  // Verify 3s powerup preview & absence of obs.zone on a 15s match
+  const spinBot = `TT.registerAI('spin', { act(obs){ if ('zone' in obs) throw new Error('obs.zone must not exist'); return { left: true, fire: false }; } });`;
+  const gPreview = runGame({
     seed: 123456,
     roundNo: 1,
     gameNo: 1,
     powerupsOn: true,
     magazineOn: true,
-    dynamicZoneOn: true,
     overtimeOn: false,
-    maxGameSec: 22,
+    maxGameSec: 15,
     mapSize: '9x9',
     frameStride: 2,
     players: [
@@ -72,9 +71,9 @@ async function main() {
       { seatId: 2, tankName: 'Spin2', code: spinBot },
     ],
   });
-  assert.ok(gZone.frames.some(f => Array.isArray(f.powerupPreview)), 'Expected 3s powerup drop preview');
-  assert.ok(gZone.frames.some(f => Array.isArray(f.zone) && f.zone[3] >= 2), 'Expected dynamic shrinking zone');
-  console.log('   ✓ Bit-exact 60fps Action Tape replay & magazine/zone/preview mechanics verified');
+  assert.ok(gPreview.frames.some(f => Array.isArray(f.powerupPreview)), 'Expected 3s powerup drop preview');
+  assert.strictEqual(gPreview.playerStats[1].errors, 0, 'obs.zone must be absent from runtime obs');
+  console.log('   ✓ Bit-exact 60fps Action Tape replay & magazine/preview mechanics (without shrinking zone) verified');
 
   console.log('3) HTTP integration: 1v1 Magazine Track, 9-Player FFA Elo Ladder, 64x64 DIY Skins, Showcase...');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'merge_e2e_'));

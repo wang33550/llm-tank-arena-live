@@ -163,7 +163,6 @@ function main() {
       gameNo: r,
       powerupsOn: cfg.powerupsOn,
       magazineOn: cfg.magazineOn,
-      dynamicZoneOn: true,
       overtimeOn: false,
       maxGameSec: cfg.maxGameSec,
       mapSize: cfg.mapSize,
@@ -221,7 +220,7 @@ function main() {
       const header = {
         roundNo: 1, gameNo: r, totalGames: opts.rounds, seed, cols: g.cols, rows: g.rows,
         board: g.board, walls: g.walls, rosterColors: g.rosterColors, maxGameSec: cfg.maxGameSec,
-        powerupsOn: cfg.powerupsOn, magazineOn: cfg.magazineOn, dynamicZoneOn: true,
+        powerupsOn: cfg.powerupsOn, magazineOn: cfg.magazineOn,
         durationSec: g.durationSec, timedOut: g.timedOut, winnerId: g.winnerId,
         players: order.map(p => ({ seatId: p.seatId, nickname: p.nickname, tankName: p.nickname, baseModel: p.baseModel, version: 1 })),
       };

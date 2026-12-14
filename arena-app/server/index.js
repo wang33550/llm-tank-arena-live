@@ -566,7 +566,6 @@ function createArenaServer(opts = {}) {
           const body = await readJsonBody(req);
           const pwrRes = manager.setPowerupsMode(code, body.token, body.powerupsOn, {
             magazineOn: body.magazineOn,
-            dynamicZoneOn: body.dynamicZoneOn,
           });
           return sendJson(res, 200, { ok: true, ...pwrRes });
         }
