@@ -367,7 +367,19 @@
     };
   }
 
-  function buildTankPreviewSvg(rgb) {
+  function buildTankPreviewSvg(rgb, skinUrl = null) {
+    if (skinUrl) {
+      return `
+        <svg class="load-tank-svg" viewBox="0 0 110 78" aria-hidden="true">
+          <circle cx="48" cy="39" r="32" fill="none" stroke="rgba(240, 164, 58,0.16)" stroke-width="1" stroke-dasharray="4 4"/>
+          <g transform="translate(16, 7)">
+            <rect x="13" y="17" width="38" height="30" rx="2" fill="${rgb}"/>
+            <image href="${escapeHtml(skinUrl)}" x="0" y="0" width="64" height="64" style="image-rendering:pixelated"/>
+            <rect x="36" y="30" width="24" height="4" rx="1" fill="#e6e6e8"/>
+          </g>
+        </svg>
+      `;
+    }
     return `
       <svg class="load-tank-svg" viewBox="0 0 110 78" aria-hidden="true">
         <defs>
@@ -449,7 +461,7 @@
     const rosterGrid = $('loadingRosterGrid');
     if (rosterGrid) {
       const standingMap = new Map((room?.standings || []).map(st => [st.seatId, st]));
-      const sig = `${rNo}:${room?.mySeatId || 0}:` + occupied.map(s => `${s.seatId}:${s.tankName}:${s.baseModel}:${s.currentVersion}:${s.iterationNote}`).join('|');
+      const sig = `${rNo}:${room?.mySeatId || 0}:` + occupied.map(s => `${s.seatId}:${s.tankName}:${s.baseModel}:${s.currentVersion}:${s.iterationNote}:${s.skinUrl || ''}`).join('|');
       if (sig !== state.loadingRosterSig) {
         state.loadingRosterSig = sig;
         rosterGrid.classList.toggle('compact-grid', occupied.length >= 9);
@@ -466,7 +478,7 @@
                 <span class="load-seat-tag">#${s.seatId} · v${s.currentVersion}${s.isHost ? ' · 房主' : ''}${isMe ? ' · 我' : ''}</span>
                 <span class="load-model-pill" title="${escapeHtml(s.baseModel)}">${escapeHtml(s.baseModel)}</span>
               </div>
-              <div class="load-tank-stage">${buildTankPreviewSvg(pal.rgb)}</div>
+              <div class="load-tank-stage">${buildTankPreviewSvg(pal.rgb, s.skinUrl)}</div>
               <div class="load-tank-name" title="${escapeHtml(s.tankName)}">${escapeHtml(s.tankName)}</div>
               <div class="load-pilot-line">
                 <span class="load-pilot-name">共创者：${escapeHtml(s.nickname)}</span>
@@ -2856,7 +2868,7 @@
     return {
       tankName: $('inpTankName').value.trim(),
       ...(bm ? { baseModel: bm } : {}),
-      ...(state.savedSkinUrl ? { skinUrl: state.savedSkinUrl } : {}),
+      skinUrl: state.savedSkinUrl || null,
       iterationNote: $('inpIterNote').value.trim(),
     };
   }
@@ -3106,6 +3118,10 @@
 
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+      if ($('notifPopover') && !$('notifPopover').classList.contains('hidden')) {
+        closeNotifPopover(true);
+        return;
+      }
       if ($('docModal') && !$('docModal').classList.contains('hidden')) {
         $('docModal').classList.add('hidden');
         return;
@@ -3554,6 +3570,7 @@
     ].join('');
 
     const me = d.me;
+    if (me) reconcilePlayerSkinWithLocal(me.skinUrl || null, 'ladder');
     const idBox = $('ladderIdentityBox');
     if (me) {
       const boardShort = ladderTrackShortName(curMode);
@@ -4432,6 +4449,7 @@
   function renderFfaLadder() {
     const d = ffa.data;
     if (!d) return;
+    if (d.me) reconcilePlayerSkinWithLocal(d.me.skinUrl || null, 'ffa');
     renderFfaLiveBanner(d.liveBroadcast || null, d.me || null);
     renderFfaRulePills(d.mode || ffa.mode, d.maxGameSec || 75);
     if ($('ffaBoardTitle')) $('ffaBoardTitle').textContent = FFA_TITLES[d.mode] || FFA_TITLES['ffa-plus'];
@@ -4757,6 +4775,7 @@
               tag: '#1 · 红方攻擂',
               name: j.challengerNickname || '挑战者',
               model: j.challengerBaseModel || '-',
+              skinUrl: j.challengerSkinUrl || (ls.isOwner ? state.savedSkinUrl : '') || null,
               bio: '出战代码已通过 3 秒沙盒体检，正在加载迷宫对局...',
               foot: j.challengerPreflight?.avgMs != null ? `${j.challengerPreflight.avgMs} ms/帧` : '挑战方就绪',
               isMe: ls.isOwner,
@@ -4766,6 +4785,7 @@
               tag: '#2 · 蓝方守擂',
               name: j.defenderDisplayTank || j.defenderNickname || '守擂者',
               model: j.defenderBaseModel || '-',
+              skinUrl: j.defenderSkinUrl || null,
               bio: j.challengeType === 'gatekeeper' ? '官方守门员基准策略 Fable v2' : '当前榜单驻守策略，迎战攻擂挑战',
               foot: '守擂方就绪',
               isMe: false,
@@ -4777,13 +4797,14 @@
                 tag: `#${p.seatId}${p.seatId === 1 ? ' · 发起者' : (p.isBuiltin ? ' · 官方AI' : ' · 玩家')}`,
                 name: p.nickname,
                 model: p.baseModel || '-',
+                skinUrl: p.skinUrl || (ls.isOwner && p.seatId === 1 ? state.savedSkinUrl : '') || null,
                 bio: `${p.strategyName || p.nickname} · 赛前 Elo ${p.startRating ?? 1000}`,
                 foot: `Elo ${p.startRating ?? 1000}`,
                 isMe: ls.isOwner && p.seatId === 1,
               }))
             : []);
 
-      const sig = `live:${ls.jobId}:${cards.map(c => `${c.seatId}:${c.name}:${c.model}`).join('|')}`;
+      const sig = `live:${ls.jobId}:${cards.map(c => `${c.seatId}:${c.name}:${c.model}:${c.skinUrl || ''}`).join('|')}`;
       if (sig !== state.loadingRosterSig && cards.length) {
         state.loadingRosterSig = sig;
         rosterGrid.classList.toggle('compact-grid', cards.length >= 6);
@@ -4795,7 +4816,7 @@
                 <span class="load-seat-tag">${escapeHtml(c.tag)}</span>
                 <span class="load-model-pill">${escapeHtml(c.model)}</span>
               </div>
-              <div class="load-tank-stage">${buildTankPreviewSvg(pal.rgb)}</div>
+              <div class="load-tank-stage">${buildTankPreviewSvg(pal.rgb, c.skinUrl)}</div>
               <div class="load-tank-name">${escapeHtml(c.name)}</div>
               <div class="load-bio">${escapeHtml(c.bio)}</div>
               <div class="load-card-foot">
@@ -5491,6 +5512,36 @@
       a.click();
     };
   }
+  let attemptedSkinBindKey = '';
+  function refreshViewsAfterSkinUpdate(preferredSource = '') {
+    if (preferredSource === 'ladder' || !$('viewLadder')?.classList.contains('hidden')) loadLadder();
+    if (preferredSource === 'ffa' || !$('viewFfaLadder')?.classList.contains('hidden')) loadFfaLadder();
+    if (!$('viewShowcase')?.classList.contains('hidden')) loadShowcase();
+  }
+
+  function reconcilePlayerSkinWithLocal(serverSkinUrl, source = '') {
+    if (!ladder.authToken) return;
+    if (serverSkinUrl) {
+      if (!state.savedSkinUrl) {
+        state.savedSkinUrl = serverSkinUrl;
+        try { localStorage.setItem('arena_skin_url', serverSkinUrl); } catch (_) {}
+        syncTopbarSkinBadge();
+      }
+      return;
+    }
+    if (state.savedSkinUrl && /^\/api\/skins\/sk_[a-f0-9]{20}\.png$/.test(state.savedSkinUrl)) {
+      const bindKey = `${ladder.authToken}:${state.savedSkinUrl}`;
+      if (attemptedSkinBindKey === bindKey) return;
+      attemptedSkinBindKey = bindKey;
+      api('/api/skins/bind', {
+        method: 'POST',
+        body: JSON.stringify({ authToken: ladder.authToken, skinUrl: state.savedSkinUrl }),
+      })
+        .then(() => refreshViewsAfterSkinUpdate(source))
+        .catch(() => {});
+    }
+  }
+
   if ($('btnSaveSkin')) {
     $('btnSaveSkin').onclick = async () => {
       setFormError('skinError', '');
@@ -5509,7 +5560,8 @@
         try { localStorage.setItem('arena_skin_url', res.skinUrl); } catch (_) {}
         syncTopbarSkinBadge();
         $('skinModal')?.classList.add('hidden');
-        toast(res.boundPlayer ? `涂装已保存并绑定至天梯身份「${res.boundPlayer.nickname}」` : '涂装已生成并装备（进入房间或登录天梯将自动展示）');
+        refreshViewsAfterSkinUpdate();
+        toast(res.boundPlayer ? `涂装已保存并同步至全赛道身份「${res.boundPlayer.nickname}」` : '涂装已生成并装备（多人房即刻生效，登录天梯后自动同步）');
       } catch (err) {
         setFormError('skinError', err.message);
       }
@@ -5518,12 +5570,14 @@
   if ($('btnResetSkin')) {
     $('btnResetSkin').onclick = async () => {
       state.savedSkinUrl = '';
+      attemptedSkinBindKey = '';
       try { localStorage.removeItem('arena_skin_url'); } catch (_) {}
       if (ladder.authToken) {
         await api('/api/skins/reset', { method: 'POST', body: JSON.stringify({ authToken: ladder.authToken }) }).catch(() => {});
       }
       syncTopbarSkinBadge();
       $('skinModal')?.classList.add('hidden');
+      refreshViewsAfterSkinUpdate();
       toast('已恢复默认战车涂装');
     };
   }
@@ -5698,8 +5752,134 @@
     };
   }
 
-  // Load server public config (optional passcode prompt & admin contact hint)
+  // ══════════════════════════ 顶栏小铃铛 · 平台更新与修复公告 ══════════════════════════
+  const NOTIF_STORAGE_KEY = 'arena_read_ann_ids';
+  const notifState = {
+    list: [],
+    readIds: (() => {
+      try {
+        const arr = JSON.parse(localStorage.getItem(NOTIF_STORAGE_KEY) || '[]');
+        return new Set(Array.isArray(arr) ? arr : []);
+      } catch (_) {
+        return new Set();
+      }
+    })(),
+  };
+
+  function persistReadNotifs() {
+    try {
+      localStorage.setItem(NOTIF_STORAGE_KEY, JSON.stringify(Array.from(notifState.readIds)));
+    } catch (_) {}
+  }
+
+  function countUnreadNotifs() {
+    return notifState.list.filter(item => item && item.id && !notifState.readIds.has(item.id)).length;
+  }
+
+  function syncNotifBellBadge() {
+    const unread = countUnreadNotifs();
+    const badge = $('notifUnreadBadge');
+    const btn = $('btnNotifBell');
+    if (badge) {
+      badge.textContent = String(unread);
+      badge.classList.toggle('hidden', unread <= 0);
+    }
+    if (btn) {
+      btn.classList.toggle('has-unread', unread > 0);
+    }
+    if ($('btnNotifReadAll')) {
+      $('btnNotifReadAll').disabled = unread <= 0;
+    }
+  }
+
+  function renderNotifList() {
+    const box = $('notifList');
+    if (!box) return;
+    if (!notifState.list.length) {
+      box.innerHTML = '<p class="muted small" style="margin:6px 0">暂无更新公告</p>';
+      syncNotifBellBadge();
+      return;
+    }
+    box.innerHTML = notifState.list.map(item => {
+      const isUnread = Boolean(item.id && !notifState.readIds.has(item.id));
+      const points = Array.isArray(item.items) ? item.items : [];
+      return `<article class="notif-item ${isUnread ? 'is-unread' : ''}" data-ann-id="${escapeHtml(item.id || '')}">
+        <div class="notif-item-top">
+          <div class="head-inline" style="gap:6px">
+            <span class="badge ${isUnread ? 'ok' : ''}">${escapeHtml(item.tag || '更新')}</span>
+            ${isUnread ? '<span class="notif-new-dot">新</span>' : ''}
+          </div>
+          <span class="notif-date">${escapeHtml(item.date || '')}</span>
+        </div>
+        <div class="notif-item-title">${escapeHtml(item.title || '')}</div>
+        ${points.length ? `<ul class="notif-item-points">${points.map(pt => `<li>${escapeHtml(pt)}</li>`).join('')}</ul>` : ''}
+      </article>`;
+    }).join('');
+    syncNotifBellBadge();
+  }
+
+  function markAllNotifsRead() {
+    let changed = false;
+    for (const item of notifState.list) {
+      if (item && item.id && !notifState.readIds.has(item.id)) {
+        notifState.readIds.add(item.id);
+        changed = true;
+      }
+    }
+    if (changed) persistReadNotifs();
+    renderNotifList();
+  }
+
+  function closeNotifPopover(markSeen = false) {
+    const pop = $('notifPopover');
+    if (!pop || pop.classList.contains('hidden')) return;
+    pop.classList.add('hidden');
+    $('btnNotifBell')?.setAttribute('aria-expanded', 'false');
+    if (markSeen) markAllNotifsRead();
+  }
+
+  if ($('btnNotifBell')) {
+    $('btnNotifBell').onclick = ev => {
+      ev.stopPropagation();
+      const pop = $('notifPopover');
+      if (!pop) return;
+      const willOpen = pop.classList.contains('hidden');
+      if (willOpen) {
+        renderNotifList();
+        pop.classList.remove('hidden');
+        $('btnNotifBell').setAttribute('aria-expanded', 'true');
+      } else {
+        closeNotifPopover(true);
+      }
+    };
+  }
+  if ($('btnNotifReadAll')) {
+    $('btnNotifReadAll').onclick = ev => {
+      ev.stopPropagation();
+      markAllNotifsRead();
+    };
+  }
+  if ($('btnNotifClose')) {
+    $('btnNotifClose').onclick = ev => {
+      ev.stopPropagation();
+      closeNotifPopover(true);
+    };
+  }
+  document.addEventListener('click', ev => {
+    const wrap = $('notifWrap');
+    const pop = $('notifPopover');
+    if (!wrap || !pop || pop.classList.contains('hidden')) return;
+    if (!wrap.contains(ev.target)) {
+      closeNotifPopover(true);
+    }
+  });
+
+  // Load server public config (optional passcode prompt, admin contact hint & update announcements)
   api('/api/config').then(cfg => {
+    if (Array.isArray(cfg.announcements)) {
+      notifState.list = cfg.announcements;
+      renderNotifList();
+    }
     ladder.requirePasscode = Boolean(cfg.requirePasscode);
     if (!ladder.requirePasscode && $('ladderPasscode')) {
       $('ladderPasscode').placeholder = '留空将自动为你生成找回口令（也可自填口令）';

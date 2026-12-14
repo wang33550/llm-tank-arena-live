@@ -753,6 +753,7 @@ class RoomManager {
     const targetVer = room.currentRound - 1;
     if (meta.tankName) seat.tankName = String(meta.tankName).trim().slice(0, 22);
     if (meta.baseModel) seat.baseModel = String(meta.baseModel).trim().slice(0, 48);
+    if (meta.skinUrl !== undefined) seat.skinUrl = meta.skinUrl ? String(meta.skinUrl).slice(0, 120) : null;
     seat.iterationNote = String(meta.iterationNote || `沿用 v${prev.version} 未作改动`).trim().slice(0, 160);
     seat.currentVersion = targetVer;
     seat.preflight = prev.preflight;
@@ -783,6 +784,7 @@ class RoomManager {
 
     if (meta.tankName) seat.tankName = String(meta.tankName).trim().slice(0, 22);
     if (meta.baseModel) seat.baseModel = String(meta.baseModel).trim().slice(0, 48);
+    if (meta.skinUrl !== undefined) seat.skinUrl = meta.skinUrl ? String(meta.skinUrl).slice(0, 120) : null;
     if (meta.iterationNote !== undefined) seat.iterationNote = String(meta.iterationNote).trim().slice(0, 160);
 
     const targetVer = room.currentRound - 1;

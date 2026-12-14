@@ -16,6 +16,22 @@ const { CommunityStore } = require('./community_store');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const DOCS_DIR = path.join(__dirname, '..', 'docs');
 const OFFLINE_PRACTICE_PATH = path.join(__dirname, '..', 'offline', 'tank_practice_offline.html');
+const ANNOUNCEMENTS_PATH = path.join(__dirname, 'announcements.json');
+
+let cachedAnnouncements = { mtimeMs: 0, list: [] };
+function loadAnnouncements() {
+  try {
+    if (!fs.existsSync(ANNOUNCEMENTS_PATH)) return [];
+    const stat = fs.statSync(ANNOUNCEMENTS_PATH);
+    if (cachedAnnouncements.mtimeMs === stat.mtimeMs) return cachedAnnouncements.list;
+    const parsed = JSON.parse(fs.readFileSync(ANNOUNCEMENTS_PATH, 'utf8'));
+    const list = Array.isArray(parsed) ? parsed : [];
+    cachedAnnouncements = { mtimeMs: stat.mtimeMs, list };
+    return list;
+  } catch (_) {
+    return cachedAnnouncements.list || [];
+  }
+}
 
 let cachedPracticeAsset = null;
 function getPracticeAsset() {
@@ -239,7 +255,12 @@ function createArenaServer(opts = {}) {
           passcodeHint,
           contactId,
           ladder: ladder.getPublicState().rules,
-        });
+          announcements: loadAnnouncements(),
+        }, req);
+      }
+
+      if (req.method === 'GET' && p === '/api/announcements') {
+        return sendJson(res, 200, { announcements: loadAnnouncements() }, req);
       }
 
       // 0) Ladder (天梯赛) API
@@ -378,6 +399,14 @@ function createArenaServer(opts = {}) {
         const body = await readJsonBody(req, 256 * 1024);
         const result = community.saveSkin(body);
         return sendJson(res, 200, result, req);
+      }
+
+      if (p === '/api/skins/bind' && req.method === 'POST') {
+        if (!limitSkinUpload(clientIp)) {
+          return sendJson(res, 429, { error: '换肤请求过于频繁，请稍后再试。' });
+        }
+        const body = await readJsonBody(req);
+        return sendJson(res, 200, community.bindExistingSkin(body), req);
       }
 
       if (p === '/api/skins/reset' && req.method === 'POST') {

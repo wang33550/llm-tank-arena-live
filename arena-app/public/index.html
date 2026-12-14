@@ -36,6 +36,7 @@
       <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></symbol>
       <symbol id="i-grid9" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
       <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4a5 5 0 0 0 5-5c0-2.2-4-4-9-4z"/><circle cx="7.5" cy="10.5" r="1.2"/><circle cx="10.5" cy="7.5" r="1.2"/><circle cx="14.5" cy="7.5" r="1.2"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8.5-3 8.5h18S18 15 18 8z"/><path d="M13.73 20a2 2 0 0 1-3.46 0"/></symbol>
     </defs>
   </svg>
 
@@ -67,6 +68,23 @@
       <button type="button" class="btn-doc" data-doc="guide"><svg class="ico"><use href="#i-guide"/></svg>参赛手册</button>
     </nav>
     <div class="topbar-right">
+      <div id="notifWrap" class="notif-wrap">
+        <button type="button" id="btnNotifBell" class="btn-xs notif-bell-btn" aria-haspopup="dialog" aria-expanded="false" title="查看近期更新与修复公告">
+          <svg class="ico"><use href="#i-bell"/></svg>
+          <span class="notif-btn-txt">更新公告</span>
+          <span id="notifUnreadBadge" class="notif-badge hidden">0</span>
+        </button>
+        <div id="notifPopover" class="notif-popover card hidden" role="dialog" aria-label="平台更新公告">
+          <div class="notif-head">
+            <strong>更新与修复公告</strong>
+            <div class="head-inline" style="gap:6px">
+              <button type="button" id="btnNotifReadAll" class="btn-xs">全部已读</button>
+              <button type="button" id="btnNotifClose" class="btn-xs">关闭</button>
+            </div>
+          </div>
+          <div id="notifList" class="notif-list"></div>
+        </div>
+      </div>
       <button type="button" id="btnOpenSkinModal" class="btn-xs"><svg class="ico"><use href="#i-palette"/></svg><span id="hdrSkinLabel">坦克换肤</span></button>
       <div id="roomHeaderInfo" class="room-pill hidden">
         <span class="room-code"><span class="chip-label">房间号</span><strong id="hdrRoomCode">------</strong></span>

@@ -105,13 +105,25 @@ async function main() {
     assert.strictEqual(r.status, 200);
     const tok = r.data.authToken;
 
+    const cfgRes = await req('/api/config');
+    assert.strictEqual(cfgRes.status, 200);
+    assert.ok(Array.isArray(cfgRes.data.announcements) && cfgRes.data.announcements.length >= 3, 'Announcements must be served in /api/config');
+    const annRes = await req('/api/announcements');
+    assert.strictEqual(annRes.status, 200);
+    assert.strictEqual(annRes.data.announcements[0].id, cfgRes.data.announcements[0].id);
+
     const badSkin = Buffer.alloc(64 * 64 * 4).toString('base64');
     assert.strictEqual((await req('/api/skins', { method: 'POST', body: JSON.stringify({ authToken: tok, rgbaBase64: badSkin }) })).status, 400);
 
+    // Unauthenticated DIY skin creation -> post-login /api/skins/bind seamless sync
     const okSkin = Buffer.from(SkinSpec.generatePresetRgba('gold-cyber')).toString('base64');
-    const skinRes = await req('/api/skins', { method: 'POST', body: JSON.stringify({ authToken: tok, rgbaBase64: okSkin }) });
+    const skinRes = await req('/api/skins', { method: 'POST', body: JSON.stringify({ rgbaBase64: okSkin }) });
     assert.strictEqual(skinRes.status, 200);
+    assert.strictEqual(skinRes.data.boundPlayer, null);
     assert.strictEqual((await fetch(base + skinRes.data.skinUrl)).status, 200);
+    const bindRes = await req('/api/skins/bind', { method: 'POST', body: JSON.stringify({ authToken: tok, skinUrl: skinRes.data.skinUrl }) });
+    assert.strictEqual(bindRes.status, 200);
+    assert.strictEqual(bindRes.data.boundPlayer.skinUrl, skinRes.data.skinUrl);
 
     // Showcase auth guard + publish + code download + delete
     assert.strictEqual((await req('/api/showcase', { method: 'POST', body: JSON.stringify({ title: '无口令', summary: '应被拒绝' }) })).status, 400);

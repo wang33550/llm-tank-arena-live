@@ -174,6 +174,17 @@ class CommunityStore {
     };
   }
 
+  bindExistingSkin({ authToken, skinUrl } = {}) {
+    if (!authToken) throw new Error('缺少天梯身份凭证');
+    const m = /^\/api\/skins\/(sk_[a-f0-9]{20})\.png$/.exec(String(skinUrl || '').trim());
+    if (!m) throw new Error('涂装地址格式无效');
+    const item = this.getSkinPng(`${m[1]}.png`);
+    if (!item) throw new Error('该涂装文件不存在或已失效');
+    const canonicalUrl = `/api/skins/${m[1]}.png`;
+    const boundPlayer = this.ladderManager.setPlayerSkin(authToken, canonicalUrl);
+    return { ok: true, skinUrl: canonicalUrl, boundPlayer };
+  }
+
   resetSkin({ authToken } = {}) {
     const res = this.ladderManager.setPlayerSkin(authToken, null);
     return { ok: true, boundPlayer: res };
