@@ -2351,16 +2351,60 @@
     updateReplayScrubberUI(idx, targetFrame.t);
   }
 
+  function loadSeriesIntoReplayCache(prefix, games) {
+    const pfx = `${prefix}:`;
+    for (const k of Array.from(state.localPackCache.keys())) {
+      if (String(k).startsWith(pfx)) state.localPackCache.delete(k);
+    }
+    const list = Array.isArray(games) ? games : [];
+    for (const g of list) {
+      if (g && g.pack) state.localPackCache.set(`${prefix}:${g.gameNo}`, g.pack);
+    }
+    state.activeSeriesGames = {
+      prefix: String(prefix),
+      games: list.filter(g => g && g.pack).map(g => ({
+        gameNo: g.gameNo,
+        swapped: Boolean(g.swapped || g.pack?.header?.swapped),
+        winnerSide: g.winnerSide || '',
+      })),
+    };
+  }
+
+  function syncReplayGameSelectUI(roundNo, gameNo) {
+    const sel = $('replayGameSelect');
+    if (!sel) return;
+    const series = state.activeSeriesGames;
+    if (!series || series.prefix !== String(roundNo) || !Array.isArray(series.games) || series.games.length <= 1) {
+      sel.classList.add('hidden');
+      sel.innerHTML = '';
+      sel.onchange = null;
+      return;
+    }
+    const total = series.games.length;
+    sel.innerHTML = series.games.map(g => {
+      const sideTxt = g.winnerSide === 'challenger' ? ' · 攻胜' : g.winnerSide === 'defender' ? ' · 守胜' : g.winnerSide === 'draw' ? ' · 平' : '';
+      const swapTxt = g.swapped ? ' · 换边' : '';
+      return `<option value="${g.gameNo}"${Number(g.gameNo) === Number(gameNo) ? ' selected' : ''}>第 ${g.gameNo}/${total} 局${swapTxt}${sideTxt}</option>`;
+    }).join('');
+    sel.classList.remove('hidden');
+    sel.onchange = () => startReplay(roundNo, Number(sel.value));
+  }
+
   function startReplay(roundNo, gameNo) {
+    const rStr = String(roundNo);
+    const isLadderSeries = rStr === 'L' || rStr === 'LH' || rStr.startsWith('L_');
     const pack = state.localPackCache.get(`${roundNo}:${gameNo}`);
     if (!pack) {
-      toast(roundNo === 'L' ? '该局回放尚未加载' : '本局未在本机缓存（按零流量规则不向服务器补拉）', true);
+      toast(isLadderSeries ? '该局回放尚未加载' : '本局未在本机缓存（按零流量规则不向服务器补拉）', true);
       return;
+    }
+    if (!isLadderSeries && rStr !== 'FFA') {
+      state.activeSeriesGames = null;
     }
     stopPlayerLoop();
     clearInterval(state.replayTimer);
     state.replayMode = true;
-    state.ladderReplay = roundNo === 'L';
+    state.ladderReplay = isLadderSeries;
     state.liveHeader = pack.header;
     state.killFeed = [];
     state.feedEvents = [];
@@ -2377,6 +2421,7 @@
     player.anchorFrame = 0;
     player.anchorMs = performance.now();
 
+    syncReplayGameSelectUI(roundNo, gameNo);
     renderMatchHeader();
     initTelemetryDom(pack.header);
     renderKillFeed();
@@ -3065,6 +3110,8 @@
   $('btnExitReplay').onclick = () => {
     stopPlayerLoop();
     state.replayMode = false;
+    state.activeSeriesGames = null;
+    $('replayGameSelect')?.classList.add('hidden');
     clearInterval(state.replayTimer);
     if (state.replayReturnView === 'viewFfaLadder') {
       state.replayReturnView = '';
@@ -3228,10 +3275,10 @@
   $('btnCloseDoc').onclick = () => $('docModal').classList.add('hidden');
   document.querySelector('.modal-backdrop').onclick = () => $('docModal').classList.add('hidden');
 
-  // ══════════════════════════ 天梯赛 (Ladder · 双赛道) ══════════════════════════
+  // ══════════════════════════ 天梯赛 (Ladder · 多赛道独立隔离) ══════════════════════════
   const GATEKEEPER_ID = 'gatekeeper_fablev2';
   const ladder = {
-    mode: 'standard',     // 'standard' | 'pure'
+    mode: 'standard',     // 'standard' | 'pure' | 'magazine'
     portalMode: 'standard',
     portalSummary: null,
     authToken: (() => { try { return localStorage.getItem('ladder_auth') || ''; } catch (_) { return ''; } })(),
@@ -3239,7 +3286,8 @@
     data: null,
     expandedDefIds: new Set(),
     record: null,
-    recordLoading: false,
+    recordsByMode: { standard: null, pure: null, magazine: null },
+    loadingByMode: { standard: false, pure: false, magazine: false },
     pollTimer: null,
     pollingJobId: '',
     authMode: 'recover',
@@ -3255,6 +3303,12 @@
     return '标准道具榜';
   }
 
+  function ladderTrackShortName(mode = ladder.mode) {
+    if (mode === 'pure') return '无道具榜';
+    if (mode === 'magazine') return '弹仓榜';
+    return '道具榜';
+  }
+
   function ladderSaveToken(tok) {
     ladder.authToken = tok || '';
     try {
@@ -3263,7 +3317,7 @@
     } catch (_) {}
   }
 
-  // Tiny IndexedDB cache: keep ONLY the latest challenge record locally (0 repeat traffic)
+  // Tiny IndexedDB cache: keep ONLY the latest 1 challenge record per track per player locally (0 repeat traffic)
   function idbOpen() {
     return new Promise((resolve, reject) => {
       if (typeof indexedDB === 'undefined') return reject(new Error('no idb'));
@@ -3284,13 +3338,27 @@
       });
     } catch (_) { return null; }
   }
-  async function idbPutLatest(trackMode, challengeId, val) {
+  function idbTrackKey(trackMode, playerId) {
+    return `track_${normalizeClientLadderMode(trackMode)}_${playerId || 'me'}`;
+  }
+  async function idbGetLatest(trackMode, playerId, expectedChallengeId) {
+    const norm = normalizeClientLadderMode(trackMode);
+    let wrap = await idbGet(idbTrackKey(norm, playerId));
+    if (wrap && wrap.challengeId === expectedChallengeId) return wrap.val;
+    wrap = await idbGet(`track_${norm}`);
+    if (wrap && wrap.challengeId === expectedChallengeId) return wrap.val;
+    return null;
+  }
+  async function idbPutLatest(trackMode, playerId, challengeId, val) {
     try {
+      const norm = normalizeClientLadderMode(trackMode);
       const db = await idbOpen();
       await new Promise(resolve => {
         const tx = db.transaction('records', 'readwrite');
         const store = tx.objectStore('records');
-        store.put({ challengeId, val }, `track_${trackMode}`);
+        store.put({ challengeId, val }, idbTrackKey(norm, playerId));
+        store.delete(`track_${norm}`);
+        store.delete('latest');
         tx.oncomplete = () => resolve();
         tx.onerror = () => resolve();
       });
@@ -3316,8 +3384,7 @@
     });
     if ($('ladderBoardTitle')) $('ladderBoardTitle').textContent = ladderTrackName(ladder.mode);
     if ($('ladderRecordTitle')) {
-      const sTag = ladder.mode === 'pure' ? '无道具榜' : ladder.mode === 'magazine' ? '弹仓榜' : '道具榜';
-      $('ladderRecordTitle').textContent = `最近一次挑战记录（${sTag}）`;
+      $('ladderRecordTitle').textContent = `最近一次挑战记录（${ladderTrackShortName(ladder.mode)}）`;
     }
   }
 
@@ -3328,9 +3395,10 @@
     ladder.portalMode = norm;
     if (changed) {
       ladder.expandedDefIds.clear();
-      ladder.record = null;
+      ladder.record = ladder.recordsByMode[norm] || null;
     }
     syncLadderTrackTabUI();
+    if (changed) renderLadderRecord();
     loadLadder();
   }
 
@@ -3339,10 +3407,11 @@
       if (ladder.mode !== initialMode) {
         ladder.mode = initialMode;
         ladder.expandedDefIds.clear();
-        ladder.record = null;
       }
     }
+    ladder.record = ladder.recordsByMode[ladder.mode] || null;
     syncLadderTrackTabUI();
+    renderLadderRecord();
     showView('viewLadder');
     loadLadder();
   }
@@ -3362,10 +3431,13 @@
         startLadderPolling(data.me.activeJobId);
       }
       if (data.me?.latestChallengeMeta) {
-        loadLadderRecord(false);
+        loadLadderRecord(false, reqMode, data.me.playerId, data.me.latestChallengeMeta);
       } else {
-        ladder.record = null;
-        renderLadderRecord();
+        ladder.recordsByMode[reqMode] = null;
+        if (reqMode === ladder.mode) {
+          ladder.record = null;
+          renderLadderRecord();
+        }
       }
     } catch (err) {
       toast(err.message, true);
@@ -3396,22 +3468,23 @@
     const me = d.me;
     const idBox = $('ladderIdentityBox');
     if (me) {
-      const boardShort = isPure ? '无道具榜' : '道具榜';
+      const boardShort = ladderTrackShortName(curMode);
       idBox.innerHTML = `
         <span class="id-name">${escapeHtml(me.nickname)}</span>
         ${me.ranked ? `<span class="badge model">${escapeHtml(me.baseModel)}</span>` : ''}
-        <span class="badge ${isPure && me.ranked ? 'warn' : ''}">${boardShort} · ${me.ranked ? `第 ${me.rank} 名` : '未入榜'}</span>
+        <span class="badge ${(isPure || isMag) && me.ranked ? 'warn' : ''}">${boardShort} · ${me.ranked ? `第 ${me.rank} 名` : '未入榜'}</span>
         <span class="muted small">胜 ${me.wins} / ${me.totalMatches}</span>
         <button type="button" id="btnLadderLogout" class="btn-xs">退出登录</button>`;
       $('btnLadderLogout').onclick = () => {
         ladderSaveToken('');
         ladder.record = null;
+        ladder.recordsByMode = { standard: null, pure: null, magazine: null };
         stopLadderPolling();
         $('ladderJobCard').classList.add('hidden');
         loadLadder();
       };
     } else {
-      idBox.innerHTML = `<button type="button" id="btnLadderLogin" class="btn-primary btn-xs">登录 / 注册（双榜通用）</button>`;
+      idBox.innerHTML = `<button type="button" id="btnLadderLogin" class="btn-primary btn-xs">登录 / 注册（各赛道通用）</button>`;
       $('btnLadderLogin').onclick = () => openLadderModal(null, 'recover');
     }
 
@@ -3433,8 +3506,8 @@
       const when = date && Number.isFinite(date.getTime()) ? defenseTimeFormat.format(date).replace('/', '-') : '';
       const rank = item.rankBefore != null && item.rankAfter != null && item.rankBefore !== item.rankAfter
         ? `<span>名次 #${item.rankBefore} → #${item.rankAfter}</span>` : '';
-      const replayBtn = item.challengeId
-        ? `<button type="button" class="btn-xs" data-hist-replay="${escapeHtml(item.challengeId)}" title="通过 Action Tape 确定性重建 60fps 逐帧回放">60fps 回放</button>`
+      const replayBtn = item.hasReplay && item.challengeId
+        ? `<button type="button" class="btn-xs" data-hist-replay="${escapeHtml(item.challengeId)}" title="本赛道最近 1 场被挑战对局 · 通过 Action Tape 重建 60fps 逐帧回放">60fps 回放</button>`
         : '';
       return `<li>
         <div class="ladder-def-opponent">
@@ -3476,7 +3549,7 @@
       <td class="ladder-action">${action}</td>
     </tr>${expanded ? `
       <tr class="ladder-def-detail-row"><td colspan="6">
-        <div class="ladder-def-title">${nickname} 的被挑战记录（共 ${count} 场，守擂 ${wins} 胜 ${losses} 败）</div>
+        <div class="ladder-def-title">${nickname} 的被挑战记录（共 ${count} 场，守擂 ${wins} 胜 ${losses} 败 · 各赛道仅保留最近 1 场回放）</div>
         ${renderDefenseHistory(history)}
       </td></tr>` : ''}`;
   }
@@ -3524,12 +3597,10 @@
     try {
       toast('正在从 Action Tape 重建 60fps 满帧回放...');
       const bundle = await api(`/api/ladder/replay/${encodeURIComponent(challengeId)}`);
-      if (!bundle?.games?.length) throw new Error('该场历史录像为空');
-      bundle.games.forEach(g => state.localPackCache.set(`LH:${g.gameNo}`, g.pack));
+      if (!bundle?.games?.length) throw new Error('该场录像为空');
+      loadSeriesIntoReplayCache('LH', bundle.games);
       state.replayReturnView = 'viewLadder';
-      startReplay('LH', 1);
-      state.ladderReplay = true;
-      renderMatchHeader();
+      startReplay('LH', bundle.games[0].gameNo || 1);
     } catch (err) {
       toast(err.message, true);
     }
@@ -3781,15 +3852,17 @@
           ladder.pollingJobId = '';
           if (job.status === 'done') {
             const won = job.succeeded;
-            const bShort = job.ladderMode === 'pure' ? '【无道具榜】' : '【道具榜】';
+            const doneMode = normalizeClientLadderMode(job.ladderMode);
+            const bShort = `【${ladderTrackShortName(doneMode)}】`;
             let msg = `${bShort}挑战结束 ${job.challengerWins} : ${job.defenderWins}`;
             if (job.challengeType === 'gatekeeper') msg += won ? ' · 成功入榜' : ' · 未能击败守门员';
             else if (job.challengeType === 'self_upgrade') msg += won ? ' · 守擂代码已更新' : ' · 新代码未胜出，保留原守擂代码';
             else msg += won ? ` · 攻擂成功，升至第 ${job.rankAfter} 名` : ' · 攻擂失败，名次不变';
             toast(msg, !won);
+            ladder.recordsByMode[doneMode] = null;
             await loadLadder();
-            if ((job.ladderMode || 'standard') === ladder.mode) {
-              loadLadderRecord(true);
+            if (doneMode === ladder.mode) {
+              loadLadderRecord(true, doneMode);
             }
           } else {
             toast(`挑战异常中止：${job.error || '未知错误'}`, true);
@@ -3832,7 +3905,7 @@
       pct = 100;
       badge = '异常中止';
     }
-    const jobBoardTag = job.ladderMode === 'pure' ? '无道具榜 · ' : '道具榜 · ';
+    const jobBoardTag = `${ladderTrackShortName(normalizeClientLadderMode(job.ladderMode))} · `;
     $('ladderJobTitle').textContent = `${jobBoardTag}${job.status === 'done' || job.status === 'error' ? '挑战已结束' : '挑战进行中'}`;
     $('ladderJobBadge').textContent = badge;
     $('ladderJobPct').textContent = `${pct}%`;
@@ -3857,33 +3930,38 @@
     $('ladderJobDots').innerHTML = dots.join('');
   }
 
-  async function loadLadderRecord(force) {
-    const reqMode = ladder.mode;
-    const meta = ladder.data?.me?.latestChallengeMeta;
+  async function loadLadderRecord(force, modeArg = ladder.mode, playerIdArg = null, metaArg = null) {
+    const reqMode = normalizeClientLadderMode(modeArg);
+    const meta = metaArg || (reqMode === ladder.mode ? ladder.data?.me?.latestChallengeMeta : null);
+    const playerId = playerIdArg || ladder.data?.me?.playerId || '';
     if (!meta || !ladder.authToken) return;
-    if (!force && ladder.record && ladder.record.challengeId === meta.challengeId) {
-      renderLadderRecord();
+    const cachedMem = ladder.recordsByMode[reqMode];
+    if (!force && cachedMem && cachedMem.challengeId === meta.challengeId) {
+      if (reqMode === ladder.mode) {
+        ladder.record = cachedMem;
+        renderLadderRecord();
+      }
       return;
     }
-    if (ladder.recordLoading) return;
-    ladder.recordLoading = true;
+    if (ladder.loadingByMode[reqMode]) return;
+    ladder.loadingByMode[reqMode] = true;
     try {
-      let cachedWrap = await idbGet(`track_${reqMode}`);
-      let rec = cachedWrap && cachedWrap.challengeId === meta.challengeId ? cachedWrap.val : null;
+      let rec = force ? null : await idbGetLatest(reqMode, playerId, meta.challengeId);
       if (!rec) {
-        $('ladderRecordBadge').textContent = '加载中...';
+        if (reqMode === ladder.mode) $('ladderRecordBadge').textContent = '加载中...';
         const res = await fetch(`/api/ladder/record?mode=${encodeURIComponent(reqMode)}&token=${encodeURIComponent(ladder.authToken)}`);
         if (!res.ok) throw new Error('挑战记录加载失败');
         rec = await res.json();
-        if (rec?.challengeId) idbPutLatest(reqMode, rec.challengeId, rec);
+        if (rec?.challengeId) idbPutLatest(reqMode, playerId, rec.challengeId, rec);
       }
+      ladder.recordsByMode[reqMode] = rec || null;
       if (reqMode === ladder.mode) {
-        ladder.record = rec;
+        ladder.record = rec || null;
       }
     } catch (err) {
       toast(err.message, true);
     } finally {
-      ladder.recordLoading = false;
+      ladder.loadingByMode[reqMode] = false;
       if (reqMode === ladder.mode) {
         renderLadderRecord();
       }
@@ -3893,10 +3971,11 @@
   function renderLadderRecord() {
     const body = $('ladderRecordBody');
     const badge = $('ladderRecordBadge');
-    const rec = ladder.record;
+    const rec = ladder.recordsByMode[ladder.mode] || ladder.record;
+    ladder.record = rec || null;
     if (!rec) {
-      badge.textContent = '暂无';
-      body.innerHTML = '<p class="muted small">完成一次挑战后，本次挑战的全部对局回放会保存在这里（每人仅保留最近一次挑战）。</p>';
+      badge.textContent = ladder.loadingByMode[ladder.mode] ? '加载中...' : '暂无';
+      body.innerHTML = `<p class="muted small">完成一次挑战后，本赛道（${ladderTrackName(ladder.mode)}）的全部对局回放会保存在这里（各赛道分别独立保留最近一次挑战）。</p>`;
       return;
     }
     const typeLabel = rec.challengeType === 'gatekeeper' ? '闯关守门员' : rec.challengeType === 'self_upgrade' ? '更新守擂' : '攻擂';
@@ -3944,8 +4023,9 @@
         if (g) startGameVideoExport(g.pack, { isLadder: true });
       };
     });
-    const recPure = rec.ladderMode === 'pure' || rec.powerupsOn === false;
-    const fileTag = `ladder_${recPure ? 'pure_' : ''}${String(rec.challengerNickname).replace(/[^\w\-\u4e00-\u9fa5]+/g, '_')}_${String(rec.challengeId).slice(-6)}`;
+    const recMode = normalizeClientLadderMode(rec.ladderMode || (rec.magazineOn ? 'magazine' : rec.powerupsOn === false ? 'pure' : 'standard'));
+    const modeFilePrefix = recMode === 'pure' ? 'pure_' : recMode === 'magazine' ? 'mag_' : '';
+    const fileTag = `ladder_${modeFilePrefix}${String(rec.challengerNickname).replace(/[^\w\-\u4e00-\u9fa5]+/g, '_')}_${String(rec.challengeId).slice(-6)}`;
     $('btnLrHtml').onclick = () => exportLadderHtml(rec, fileTag);
     $('btnLrJson').onclick = () => {
       triggerLocalDownload(`${fileTag}.json`, JSON.stringify(rec));
@@ -3962,11 +4042,14 @@
   }
 
   function playLadderGame(gameNo) {
-    const rec = ladder.record;
+    const rec = ladder.recordsByMode[ladder.mode] || ladder.record;
     const g = rec?.games?.find(x => x.gameNo === gameNo);
     if (!g?.pack) return toast('该局回放不存在', true);
-    state.localPackCache.set(`L:${gameNo}`, g.pack);
-    startReplay('L', gameNo);
+    const recMode = normalizeClientLadderMode(rec.ladderMode || ladder.mode);
+    const prefix = `L_${recMode}`;
+    loadSeriesIntoReplayCache(prefix, rec.games);
+    state.replayReturnView = 'viewLadder';
+    startReplay(prefix, gameNo);
   }
 
   async function exportLadderHtml(rec, fileTag) {
@@ -4002,7 +4085,7 @@
         completedRounds: [{ roundNo: 1, weight: 1, games: rec.games.map(({ pack, ...rest }) => rest) }],
         honors: [],
         replays: rec.games.map(g => ({ roundNo: 1, gameNo: g.gameNo, pack: g.pack })),
-        title: `天梯赛（${rec.ladderMode === 'pure' || rec.powerupsOn === false ? '无道具纯主炮榜' : '标准道具榜'}）· ${rec.challengerNickname} vs ${rec.defenderDisplayTank || rec.defenderNickname} · ${rec.challengerWins}:${rec.defenderWins}`,
+        title: `天梯赛（${ladderTrackName(normalizeClientLadderMode(rec.ladderMode || (rec.magazineOn ? 'magazine' : rec.powerupsOn === false ? 'pure' : 'standard')))}）· ${rec.challengerNickname} vs ${rec.defenderDisplayTank || rec.defenderNickname} · ${rec.challengerWins}:${rec.defenderWins}`,
         rendererSource,
         exporterSource,
       });
@@ -4250,7 +4333,7 @@
         </div>
         <div class="head-inline" style="gap:6px">
           <span class="muted small">${new Date(h.finishedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
-          <button type="button" class="btn-xs" data-ffa-replay="${escapeHtml(h.seriesId)}">观看 60fps 回放</button>
+          ${h.hasReplay && h.seriesId ? `<button type="button" class="btn-xs" data-ffa-replay="${escapeHtml(h.seriesId)}">观看 60fps 回放</button>` : ''}
         </div>
       </div>`;
     }).join('') || '<p class="muted small">暂无近期混战记录，点击右侧提交你的策略开启首战，或点击右上角观看「AI 表演赛」。</p>';
@@ -4333,10 +4416,9 @@
       toast(loadingMsg);
       const bundle = await api(url);
       if (!bundle?.games?.length) throw new Error('录像数据为空');
-      bundle.games.forEach(g => state.localPackCache.set(`FFA:${g.gameNo}`, g.pack));
+      loadSeriesIntoReplayCache('FFA', bundle.games);
       state.replayReturnView = 'viewFfaLadder';
-      startReplay('FFA', 1);
-      renderMatchHeader();
+      startReplay('FFA', bundle.games[0].gameNo || 1);
     } catch (err) {
       toast(err.message, true);
     }

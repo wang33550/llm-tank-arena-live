@@ -13,7 +13,6 @@ const WORKER_LIMITS = { maxOldGenerationSizeMb: 384, stackSizeMb: 4 };
 const FFA_MODES = ['ffa-plus', 'ffa-pure', 'ffa-mag'];
 const FFA_SIZE = 9;
 const MAX_FFA_HISTORY = 40;
-const MAX_FFA_TAPES = 160;
 
 function normalizeFfaMode(raw) {
   if (raw === 'ffa-pure' || raw === 'ffa' || raw === 'pure') return 'ffa-pure';
@@ -165,6 +164,7 @@ class FfaLadderManager {
     this.destroyed = false;
     this.activeWorker = null;
     this.replayCache = new Map();
+    this._pruneTapes();
   }
 
   _emptyState() {
@@ -316,7 +316,10 @@ class FfaLadderManager {
       queueSize: this.queue.length + (this.processing ? 1 : 0),
       updatedAt: this.state.updatedAt,
       standings: rows,
-      history: track.history,
+      history: track.history.map((h, idx) => ({
+        ...h,
+        hasReplay: idx === 0 && Boolean(h.seriesId && fs.existsSync(this._tapePath(h.seriesId))),
+      })),
       me,
     };
   }
@@ -633,18 +636,27 @@ class FfaLadderManager {
     job.status = 'done';
   }
 
+  _collectRetainedTapeIds() {
+    const keep = new Set();
+    const tracks = this.state?.tracks || {};
+    for (const m of FFA_MODES) {
+      const latestId = tracks[m]?.history?.[0]?.seriesId;
+      if (latestId) keep.add(latestId);
+    }
+    return keep;
+  }
+
   _pruneTapes() {
     try {
-      const files = fs.readdirSync(this.tapesDir)
-        .filter(f => f.endsWith('.tape.json.gz'))
-        .map(f => ({ full: path.join(this.tapesDir, f), mtimeMs: fs.statSync(path.join(this.tapesDir, f)).mtimeMs }))
-        .sort((a, b) => b.mtimeMs - a.mtimeMs);
-      const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
-      files.forEach((f, i) => {
-        if (i >= MAX_FFA_TAPES || f.mtimeMs < cutoff) {
-          try { fs.unlinkSync(f.full); } catch (_) {}
+      const keep = this._collectRetainedTapeIds();
+      const files = fs.readdirSync(this.tapesDir).filter(f => f.endsWith('.tape.json.gz'));
+      for (const f of files) {
+        const sid = f.slice(0, -'.tape.json.gz'.length);
+        if (!keep.has(sid)) {
+          try { fs.unlinkSync(path.join(this.tapesDir, f)); } catch (_) {}
+          if (this.replayCache) this.replayCache.delete(sid);
         }
-      });
+      }
     } catch (_) {}
   }
 

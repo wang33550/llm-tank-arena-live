@@ -314,7 +314,7 @@ function createArenaServer(opts = {}) {
       if (mLadderHistReplay && req.method === 'GET') {
         const fps = Number(url.searchParams.get('fps')) === 15 ? 15 : 60;
         const wire = await ladder.getHistoricalReplayWire(mLadderHistReplay[1], { fps });
-        if (!wire) return sendJson(res, 404, { error: '该场历史对局的磁带回放不存在或已过期（保留最近 7 天）' });
+        if (!wire) return sendJson(res, 404, { error: '该场对局回放已被本赛道更新的对局覆盖或不存在（各赛道分别仅保留最近一次对局回放）' });
         return sendGzipWire(res, req, wire, 'public, max-age=3600');
       }
 
@@ -347,7 +347,7 @@ function createArenaServer(opts = {}) {
       const mFfaReplay = /^\/api\/ffa-ladder\/replay\/([A-Za-z0-9_-]+)$/.exec(p);
       if (mFfaReplay && req.method === 'GET') {
         const wire = await ffaLadder.getSeriesReplayWire(mFfaReplay[1]);
-        if (!wire) return sendJson(res, 404, { error: '该组混战系列赛录像不存在或已过期' });
+        if (!wire) return sendJson(res, 404, { error: '该组混战系列赛回放已被本赛道更新的对局覆盖或不存在（各赛道分别仅保留最近一次对局回放）' });
         return sendGzipWire(res, req, wire, 'public, max-age=3600');
       }
 

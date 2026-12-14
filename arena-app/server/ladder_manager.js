@@ -13,7 +13,6 @@ const WORKER_PATH = path.join(__dirname, 'sim_worker.js');
 const DEFAULT_LADDER_DIR = path.join(__dirname, '..', 'data', 'ladder');
 const GATEKEEPER_ID = 'gatekeeper_fablev2';
 const MAX_DEFENSE_HISTORY = 50;
-const MAX_TAPE_ARCHIVES = 240;
 const LADDER_MODES = ['standard', 'pure', 'magazine'];
 const WORKER_LIMITS = { maxOldGenerationSizeMb: 384, stackSizeMb: 4 };
 
@@ -170,6 +169,7 @@ class LadderManager {
 
     this.state = this._loadState();
     this.replayWireCache = new Map(); // `${challengeId}:${fps}` -> { gzBuf, etag }
+    this._pruneTapeArchives();
     this.jobs = new Map(); // jobId -> job state (evicted after 30 min)
     this.queue = [];
     this.processing = false;
@@ -406,21 +406,39 @@ class LadderManager {
     return path.join(this.tapesDir, `${clean}.tape.json.gz`);
   }
 
+  _collectRetainedTapeIds() {
+    const keep = new Set();
+    const tracks = this.state?.tracks || {};
+    for (const mode of LADDER_MODES) {
+      const track = tracks[mode];
+      if (!track) continue;
+      const gkLatest = track.gatekeeper?.defenseHistory?.[0]?.challengeId;
+      if (gkLatest) keep.add(gkLatest);
+      for (const st of Object.values(track.stats || {})) {
+        if (!st) continue;
+        if (st.latestChallengeMeta?.challengeId) {
+          keep.add(st.latestChallengeMeta.challengeId);
+        }
+        if (st.defenseHistory?.[0]?.challengeId) {
+          keep.add(st.defenseHistory[0].challengeId);
+        }
+      }
+    }
+    return keep;
+  }
+
   _pruneTapeArchives() {
     try {
-      const files = fs.readdirSync(this.tapesDir)
-        .filter(f => f.endsWith('.tape.json.gz'))
-        .map(f => {
-          const full = path.join(this.tapesDir, f);
-          const st = fs.statSync(full);
-          return { full, mtimeMs: st.mtimeMs };
-        })
-        .sort((a, b) => b.mtimeMs - a.mtimeMs);
-      const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
-      const now = Date.now();
-      for (let i = 0; i < files.length; i++) {
-        if (i >= MAX_TAPE_ARCHIVES || now - files[i].mtimeMs > maxAgeMs) {
-          try { fs.unlinkSync(files[i].full); } catch (_) {}
+      const keep = this._collectRetainedTapeIds();
+      const files = fs.readdirSync(this.tapesDir).filter(f => f.endsWith('.tape.json.gz'));
+      for (const f of files) {
+        const cid = f.slice(0, -'.tape.json.gz'.length);
+        if (!keep.has(cid)) {
+          try { fs.unlinkSync(path.join(this.tapesDir, f)); } catch (_) {}
+          if (this.replayWireCache) {
+            this.replayWireCache.delete(`${cid}:60`);
+            this.replayWireCache.delete(`${cid}:15`);
+          }
         }
       }
     } catch (_) {}
@@ -639,7 +657,11 @@ class LadderManager {
       defenseWins,
       defenseLosses,
       defenseCount: defenseWins + defenseLosses || history.length,
-      defenseHistory: history.slice(0, 30).map(serializeDefenseEntry),
+      defenseHistory: history.slice(0, 30).map((item, idx) => {
+        const row = serializeDefenseEntry(item);
+        row.hasReplay = idx === 0 && Boolean(row.challengeId && fs.existsSync(this._tapeArchivePath(row.challengeId)));
+        return row;
+      }),
     };
   }
 
@@ -1350,10 +1372,11 @@ class LadderManager {
     try {
       const diagRes = buildPlayerDiagnostic(
         {
-          code: ladderMode === 'pure' ? 'LADDER_PURE' : 'LADDER',
+          code: ladderMode === 'pure' ? 'LADDER_PURE' : ladderMode === 'magazine' ? 'LADDER_MAG' : 'LADDER',
           maxRounds: 1,
           config: {
             powerupsOn: job.powerupsOn !== false,
+            magazineOn: Boolean(job.magazineOn),
             maxGameSec: this.maxGameSec,
           },
           seats: [

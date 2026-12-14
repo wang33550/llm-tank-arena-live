@@ -477,7 +477,7 @@
               <h3 id="ladderRecordTitle">最近一次挑战记录</h3>
               <span id="ladderRecordBadge" class="badge">暂无</span>
             </div>
-            <div id="ladderRecordBody" class="ladder-record-body"><p class="muted small">完成一次挑战后，本次挑战的全部对局回放会保存在这里（每人仅保留最近一次挑战）。</p></div>
+            <div id="ladderRecordBody" class="ladder-record-body"><p class="muted small">完成一次挑战后，本赛道的全部对局回放会保存在这里（各赛道分别独立保留最近一次挑战）。</p></div>
           </div>
 
           <div id="ladderMyDefenseCard" class="card hidden">
@@ -545,7 +545,7 @@
           </div>
 
           <div class="section-head" style="margin-top:16px">
-            <h3>最近完成系列赛（保留 7 天 60fps 动作磁带回放）</h3>
+            <h3>最近完成系列赛（各赛道分别仅保留最近 1 场 60fps 回放）</h3>
           </div>
           <div id="ffaHistoryList" class="ffa-history-list"></div>
         </div>
@@ -912,6 +912,7 @@
           <div id="xrayHudBar" class="xray-hud-bar hidden"></div>
           <canvas id="arenaCanvas" width="900" height="760"></canvas>
           <div id="replayScrubBar" class="replay-scrub-bar hidden">
+            <select id="replayGameSelect" class="select-compact hidden" aria-label="切换系列赛局数" title="切换本场系列赛的小局"></select>
             <button type="button" id="btnReplayPlayPause" class="btn-xs" title="空格键切换播放/暂停">暂停</button>
             <button type="button" id="btnReplayPrevFrame" class="btn-xs" title="后退 1 帧 (← 左方向键)">⏮ -1帧</button>
             <button type="button" id="btnReplayNextFrame" class="btn-xs" title="前进 1 帧 (→ 右方向键)">+1帧 ⏭</button>

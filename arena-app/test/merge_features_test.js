@@ -142,23 +142,97 @@ async function main() {
     assert.strictEqual(tapeRep.status, 200);
     assert.strictEqual(tapeRep.data.replayFps, 60);
 
-    // 9-Player Async FFA Elo Ladder + 60fps Tape Replay
+    // Per-track latest-1 isolation check across standard / pure / magazine
+    const wait1v1 = async jid => {
+      let jb;
+      for (let i = 0; i < 150; i++) {
+        jb = (await req(`/api/ladder/jobs/${jid}`)).data;
+        if (jb.status === 'done' || jb.status === 'error') break;
+        await new Promise(s => setTimeout(s, 100));
+      }
+      assert.strictEqual(jb.status, 'done', jb.error || '1v1 job failed');
+      return jb;
+    };
+    const stdCh = await req('/api/ladder/challenge', {
+      method: 'POST',
+      body: JSON.stringify({ authToken: tok, ladderMode: 'standard', targetId: 'gatekeeper_fablev2', code: simpleBot }),
+    });
+    assert.strictEqual(stdCh.status, 200);
+    await wait1v1(stdCh.data.jobId);
+
+    const pureCh1 = await req('/api/ladder/challenge', {
+      method: 'POST',
+      body: JSON.stringify({ authToken: tok, ladderMode: 'pure', targetId: 'gatekeeper_fablev2', code: simpleBot }),
+    });
+    assert.strictEqual(pureCh1.status, 200);
+    await wait1v1(pureCh1.data.jobId);
+
+    // Run a 2nd challenge on pure -> must prune pureCh1 tape while preserving standard & magazine tapes!
+    const simpleBotV2 = `${simpleBot}\n// v2`;
+    const pureCh2 = await req('/api/ladder/challenge', {
+      method: 'POST',
+      body: JSON.stringify({ authToken: tok, ladderMode: 'pure', targetId: 'gatekeeper_fablev2', code: simpleBotV2 }),
+    });
+    assert.strictEqual(pureCh2.status, 200);
+    await wait1v1(pureCh2.data.jobId);
+
+    assert.strictEqual((await req(`/api/ladder/replay/${pureCh1.data.jobId}`)).status, 404, 'Superseded pure tape must be pruned');
+    assert.strictEqual((await req(`/api/ladder/replay/${pureCh2.data.jobId}`)).status, 200, 'Latest pure tape must be retained');
+    assert.strictEqual((await req(`/api/ladder/replay/${stdCh.data.jobId}`)).status, 200, 'Latest standard tape must remain isolated & retained');
+    assert.strictEqual((await req(`/api/ladder/replay/${chRes.data.jobId}`)).status, 200, 'Latest magazine tape must remain isolated & retained');
+    const pureBoard = (await req(`/api/ladder?mode=pure&token=${tok}`)).data;
+    assert.strictEqual(pureBoard.gatekeeper.defenseHistory.length, 2);
+    assert.strictEqual(pureBoard.gatekeeper.defenseHistory[0].hasReplay, true);
+    assert.strictEqual(pureBoard.gatekeeper.defenseHistory[1].hasReplay, false);
+    const recStd = (await req(`/api/ladder/record?mode=standard&token=${tok}`)).data;
+    const recPure = (await req(`/api/ladder/record?mode=pure&token=${tok}`)).data;
+    const recMag = (await req(`/api/ladder/record?mode=magazine&token=${tok}`)).data;
+    assert.strictEqual(recStd.challengeId, stdCh.data.jobId);
+    assert.strictEqual(recPure.challengeId, pureCh2.data.jobId);
+    assert.strictEqual(recMag.challengeId, chRes.data.jobId);
+
+    // 9-Player Async FFA Elo Ladder + 60fps Tape Replay (per-track latest-1 retention)
+    const waitFfa = async jid => {
+      let jb;
+      for (let i = 0; i < 300; i++) {
+        jb = (await req(`/api/ffa-ladder/jobs/${jid}`)).data;
+        if (jb.status === 'done' || jb.status === 'error') break;
+        await new Promise(s => setTimeout(s, 150));
+      }
+      assert.strictEqual(jb.status, 'done', jb.error || 'ffa job failed');
+      return jb;
+    };
     const ffaSub = await req('/api/ffa-ladder/submit', {
       method: 'POST',
       body: JSON.stringify({ authToken: tok, mode: 'ffa-mag', rounds: 5, strategyName: '九宫斥候', code: simpleBot }),
     });
     assert.strictEqual(ffaSub.status, 200);
-    let ffaJob;
-    for (let i = 0; i < 300; i++) {
-      ffaJob = (await req(`/api/ffa-ladder/jobs/${ffaSub.data.jobId}`)).data;
-      if (ffaJob.status === 'done' || ffaJob.status === 'error') break;
-      await new Promise(s => setTimeout(s, 150));
-    }
-    assert.strictEqual(ffaJob.status, 'done', ffaJob.error || 'ffa job failed');
+    const ffaJob = await waitFfa(ffaSub.data.jobId);
     assert.strictEqual(ffaJob.settlement.length, 9);
     const ffaRep = await req(`/api/ffa-ladder/replay/${ffaSub.data.jobId}`);
     assert.strictEqual(ffaRep.status, 200);
     assert.strictEqual(ffaRep.data.games.length, 5);
+
+    const ffaPureSub = await req('/api/ffa-ladder/submit', {
+      method: 'POST',
+      body: JSON.stringify({ authToken: tok, mode: 'ffa-pure', rounds: 5, strategyName: '纯炮斥候', code: simpleBot }),
+    });
+    assert.strictEqual(ffaPureSub.status, 200);
+    await waitFfa(ffaPureSub.data.jobId);
+
+    const ffaMagSub2 = await req('/api/ffa-ladder/submit', {
+      method: 'POST',
+      body: JSON.stringify({ authToken: tok, mode: 'ffa-mag', rounds: 5, reuseCurrent: true }),
+    });
+    assert.strictEqual(ffaMagSub2.status, 200);
+    await waitFfa(ffaMagSub2.data.jobId);
+
+    assert.strictEqual((await req(`/api/ffa-ladder/replay/${ffaSub.data.jobId}`)).status, 404, 'Superseded ffa-mag tape must be pruned');
+    assert.strictEqual((await req(`/api/ffa-ladder/replay/${ffaMagSub2.data.jobId}`)).status, 200, 'Latest ffa-mag tape must be retained');
+    assert.strictEqual((await req(`/api/ffa-ladder/replay/${ffaPureSub.data.jobId}`)).status, 200, 'Latest ffa-pure tape must remain isolated & retained');
+    const ffaMagState = (await req('/api/ffa-ladder?mode=ffa-mag')).data;
+    assert.strictEqual(ffaMagState.history[0].hasReplay, true);
+    assert.strictEqual(ffaMagState.history[1].hasReplay, false);
     console.log('   ✓ 1v1 Magazine track, 9-Player FFA Elo, DIY Skins, Showcase & 60fps Tape Replays verified');
   } finally {
     wss.close();
